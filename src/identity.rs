@@ -29,7 +29,7 @@ impl Identity {
 
         match kdf {
             crate::api::KdfType::Pbkdf2 => {
-                pbkdf2::pbkdf2::<hmac::Hmac<sha2::Sha256>>(
+                pbkdf2::pbkdf2::<pbkdf2::hmac::Hmac<pbkdf2::sha2::Sha256>>(
                     password.password(),
                     email.as_bytes(),
                     iterations.get(),
@@ -66,7 +66,7 @@ impl Identity {
 
         let mut hash = crate::locked::Vec::new();
         hash.extend(std::iter::repeat_n(0, 32));
-        pbkdf2::pbkdf2::<hmac::Hmac<sha2::Sha256>>(
+        pbkdf2::pbkdf2::<pbkdf2::hmac::Hmac<pbkdf2::sha2::Sha256>>(
             enc_key,
             password.password(),
             1,

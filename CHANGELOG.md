@@ -1,3 +1,8 @@
+# 0.12.5
+
+- Update PBKDF2 to 0.13 with compatible HMAC and SHA-256 implementations. Update clipboard, JSON and build dependencies.
+- 升级 PBKDF2 至 0.13，并适配配套的 HMAC 和 SHA-256 实现。同步更新剪贴板、JSON 和构建依赖。
+
 # 0.12.4
 
 - Update ssh-agent-lib to 0.6 for the built-in SSH agent. Keys are still listed as plain public keys, and sign requests that name a certificate are still refused. Update tempfile, psl and arrayvec. No command or behaviour changes.
