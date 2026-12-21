@@ -1,3 +1,8 @@
+# 0.12.6
+
+- The update check (`upgrade --check` and the daily new-version notice) now authenticates to the GitHub API with `GH_TOKEN` or, failing that, `GITHUB_TOKEN`. A token rejected with HTTP 401 or 403 is dropped and the request retried once anonymously.
+- 检查新版（`upgrade --check` 和每天的新版提示）访问 GitHub API 时带上 `GH_TOKEN`，没有再用 `GITHUB_TOKEN`；令牌被拒（HTTP 401 或 403）时去掉令牌匿名重试一次。
+
 # 0.12.5
 
 - Update PBKDF2 to 0.13 with compatible HMAC and SHA-256 implementations. Update clipboard, JSON and build dependencies.

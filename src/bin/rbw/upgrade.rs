@@ -200,28 +200,51 @@ pub fn parse_release(v: &serde_json::Value) -> anyhow::Result<String> {
     Ok(format!("{a}.{b}.{c}"))
 }
 
+/// The token for api.github.com: the first non-empty of `GH_TOKEN` and
+/// `GITHUB_TOKEN`, the order `gh` uses. Optional: the endpoint is public,
+/// a token only lifts the anonymous rate limit.
+fn github_token(get: impl Fn(&str) -> Option<OsString>) -> Option<OsString> {
+    ["GH_TOKEN", "GITHUB_TOKEN"]
+        .into_iter()
+        .find_map(|k| get(k).filter(|v| !v.is_empty()))
+}
+
 fn fetch_latest(timeout: Duration) -> anyhow::Result<String> {
+    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+    let token = github_token(|k| std::env::var_os(k));
+    fetch_release(&url, timeout, token.as_deref())
+}
+
+fn fetch_release(
+    url: &str,
+    timeout: Duration,
+    token: Option<&std::ffi::OsStr>,
+) -> anyhow::Result<String> {
     let client = reqwest::blocking::Client::builder()
         .timeout(timeout)
         .connect_timeout(timeout)
         .user_agent(concat!("bitwarden-use/", env!("CARGO_PKG_VERSION")))
         .build()?;
-    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let token = env_nonempty("GITHUB_TOKEN");
-    let mut req = client
-        .get(&url)
-        .header("Accept", "application/vnd.github+json");
-    if let Some(token) = &token {
-        req = req.bearer_auth(token.to_string_lossy());
-    }
-    let mut resp = req.send()?;
-    // An expired or foreign GITHUB_TOKEN must not break the check: the
-    // endpoint is public, so retry once anonymously.
-    if token.is_some() && resp.status() == reqwest::StatusCode::UNAUTHORIZED {
-        resp = client
-            .get(&url)
-            .header("Accept", "application/vnd.github+json")
-            .send()?;
+    let send = |token: Option<&std::ffi::OsStr>| {
+        let mut req = client
+            .get(url)
+            .header("Accept", "application/vnd.github+json");
+        if let Some(token) = token {
+            req = req.bearer_auth(token.to_string_lossy());
+        }
+        req.send()
+    };
+    let mut resp = send(token)?;
+    // An expired or foreign token must not break the check: the endpoint is
+    // public, so retry once anonymously.
+    if token.is_some()
+        && matches!(
+            resp.status(),
+            reqwest::StatusCode::UNAUTHORIZED
+                | reqwest::StatusCode::FORBIDDEN
+        )
+    {
+        resp = send(None)?;
     }
     let resp = resp.error_for_status()?;
     let body: serde_json::Value = resp.json()?;
@@ -853,6 +876,95 @@ mod tests {
             .map(|(k, v)| ((*k).to_string(), OsString::from(v)))
             .collect();
         move |k| map.get(k).cloned()
+    }
+
+    #[test]
+    fn github_token_prefers_gh_token() {
+        assert_eq!(github_token(env(&[])), None);
+        assert_eq!(
+            github_token(env(&[("GITHUB_TOKEN", "b")])),
+            Some(OsString::from("b"))
+        );
+        assert_eq!(
+            github_token(env(&[("GH_TOKEN", "a"), ("GITHUB_TOKEN", "b")])),
+            Some(OsString::from("a"))
+        );
+        assert_eq!(
+            github_token(env(&[("GH_TOKEN", ""), ("GITHUB_TOKEN", "b")])),
+            Some(OsString::from("b"))
+        );
+    }
+
+    /// Answers one request per connection with the given statuses, in order,
+    /// and returns the requests it saw.
+    fn serve(
+        statuses: Vec<&'static str>,
+    ) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/latest", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for status in statuses {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut req = Vec::new();
+                let mut buf = [0; 4096];
+                while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = stream.read(&mut buf).unwrap();
+                    assert!(n > 0, "connection closed mid-request");
+                    req.extend_from_slice(&buf[..n]);
+                }
+                seen.push(String::from_utf8_lossy(&req).to_ascii_lowercase());
+                let body = if status.starts_with("200") {
+                    r#"{"tag_name":"v9.8.7"}"#
+                } else {
+                    r#"{"message":"Bad credentials"}"#
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+            seen
+        });
+        (url, server)
+    }
+
+    #[test]
+    fn release_request_sends_token() {
+        let (url, server) = serve(vec!["200 OK"]);
+        let token = OsString::from("fixture-token");
+        let latest =
+            fetch_release(&url, Duration::from_secs(5), Some(&token))
+                .unwrap();
+        assert_eq!(latest, "9.8.7");
+        let seen = server.join().unwrap();
+        assert!(seen[0].contains("authorization: bearer fixture-token\r\n"));
+    }
+
+    #[test]
+    fn rejected_token_is_retried_anonymously() {
+        for status in ["401 Unauthorized", "403 Forbidden"] {
+            let (url, server) = serve(vec![status, "200 OK"]);
+            let token = OsString::from("fixture-token");
+            let latest =
+                fetch_release(&url, Duration::from_secs(5), Some(&token))
+                    .unwrap();
+            assert_eq!(latest, "9.8.7");
+            let seen = server.join().unwrap();
+            assert_eq!(seen.len(), 2);
+            assert!(seen[0].contains("authorization: bearer fixture-token"));
+            assert!(!seen[1].contains("authorization:"), "{status}");
+        }
+    }
+
+    #[test]
+    fn anonymous_request_is_not_retried() {
+        let (url, server) = serve(vec!["403 Forbidden"]);
+        assert!(fetch_release(&url, Duration::from_secs(5), None).is_err());
+        let seen = server.join().unwrap();
+        assert!(!seen[0].contains("authorization:"));
     }
 
     #[test]
