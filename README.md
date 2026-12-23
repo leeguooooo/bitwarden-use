@@ -1,5 +1,9 @@
 # bitwarden-use
 
+`bwu` is a command-line client for Bitwarden and Vaultwarden. Start with [installation](#installation) and [configuration](#configuration) if you only need the vault. The [profile integration](#profile-data-and-attachments) below is for people who also use profile-use.
+
+Keep real vault contents, private keys and personal documents out of screenshots, issue reports and example files.
+
 ## Profile data and attachments
 
 Personal profile policy and synchronization are owned by
