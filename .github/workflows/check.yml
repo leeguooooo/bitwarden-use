@@ -33,3 +33,5 @@ jobs:
       - run: cargo test --locked --test upgrade_notice
       - run: cargo test --locked --test upgrade_flow
       - run: python3 tools/test_install.py
+      - run: sh tools/test_sync_cli_opt_out.sh
+      - run: sh scripts/test-release-assets.sh

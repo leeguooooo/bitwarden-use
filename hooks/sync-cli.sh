@@ -6,9 +6,9 @@
 # directory for CLIs from before `upgrade` (0.4.x). It never touches the vault; the next command
 # replaces a running agent, so the vault asks to unlock once. Silent when nothing needs doing.
 # The hook is declared inline in the leeguooooo/plugins marketplace entry.
-# Off with BITWARDEN_USE_NO_AUTO_UPGRADE, USE_NO_AUTO_UPGRADE or CI.
+# Off with BITWARDEN_USE_NO_AUTO_UPGRADE, USE_NO_AUTOUPDATE, USE_NO_AUTO_UPGRADE or CI.
 PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
-[ -n "${BITWARDEN_USE_NO_AUTO_UPGRADE:-}${USE_NO_AUTO_UPGRADE:-}${CI:-}" ] && exit 0
+[ -n "${BITWARDEN_USE_NO_AUTO_UPGRADE:-}${USE_NO_AUTO_UPGRADE:-}${USE_NO_AUTOUPDATE:-}${CI:-}" ] && exit 0
 
 root=${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 want=$(sed -n 's/^version = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p' "$root/Cargo.toml" 2>/dev/null | head -n 1)
