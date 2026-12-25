@@ -1,3 +1,8 @@
+# 0.12.7
+
+- `USE_NO_AUTOUPDATE` now also stops the daily new-version check, like in every other `*-use` tool. `bitwarden-use upgrade` still works. Releases carry the archive under the shared name `bitwarden-use-darwin-arm64.tar.gz` next to the old one, and one `SHA256SUMS`. Update axum, regex and arrayvec.
+- 设置 `USE_NO_AUTOUPDATE` 后也不再每天检查新版，和其他 `*-use` 工具一致，`bitwarden-use upgrade` 照常可用。安装包多一份统一命名的 `bitwarden-use-darwin-arm64.tar.gz`，旧名字保留，并附 `SHA256SUMS`。更新 axum、regex、arrayvec。
+
 # 0.12.6
 
 - The update check (`upgrade --check` and the daily new-version notice) now authenticates to the GitHub API with `GH_TOKEN` or, failing that, `GITHUB_TOKEN`. A token rejected with HTTP 401 or 403 is dropped and the request retried once anonymously.
