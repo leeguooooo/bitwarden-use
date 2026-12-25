@@ -21,8 +21,12 @@ const REPO: &str = "leeguooooo/bitwarden-use";
 const PLUGIN: &str = "bitwarden-use@leeguooooo-plugins";
 const INSTALL_SCRIPT: &str =
     "https://raw.githubusercontent.com/leeguooooo/bitwarden-use/main/install.sh";
-const OPT_OUT_VARS: [&str; 3] =
-    ["CI", "BITWARDEN_USE_NO_UPDATE_CHECK", "USE_NO_UPDATE_CHECK"];
+const OPT_OUT_VARS: [&str; 4] = [
+    "CI",
+    "BITWARDEN_USE_NO_UPDATE_CHECK",
+    "USE_NO_UPDATE_CHECK",
+    "USE_NO_AUTOUPDATE",
+];
 const CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
 const NOTICE_TIMEOUT: Duration = Duration::from_secs(2);
 const UPGRADE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -54,8 +58,8 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
     }
 }
 
-/// `CI`, `BITWARDEN_USE_NO_UPDATE_CHECK` or `USE_NO_UPDATE_CHECK` set to a
-/// non-empty value disables the check and the notice.
+/// `CI`, `BITWARDEN_USE_NO_UPDATE_CHECK`, `USE_NO_UPDATE_CHECK` or
+/// `USE_NO_AUTOUPDATE` set to a non-empty value disables the check and the notice.
 pub fn checks_disabled(get: impl Fn(&str) -> Option<OsString>) -> bool {
     OPT_OUT_VARS
         .iter()
@@ -991,6 +995,7 @@ mod tests {
             "1"
         )])));
         assert!(checks_disabled(env(&[("USE_NO_UPDATE_CHECK", "1")])));
+        assert!(checks_disabled(env(&[("USE_NO_AUTOUPDATE", "1")])));
         assert!(!checks_disabled(env(&[("CI", "")])));
         assert!(!checks_disabled(env(&[("RBW_NO_UPDATE_CHECK", "1")])));
     }

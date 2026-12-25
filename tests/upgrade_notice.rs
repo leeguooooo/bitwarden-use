@@ -26,7 +26,8 @@ fn run(args: &[&str], extra_env: &[(&str, &str)]) -> Output {
         .env("XDG_CACHE_HOME", dir.path().join("cache"))
         .env_remove("CI")
         .env_remove("BITWARDEN_USE_NO_UPDATE_CHECK")
-        .env_remove("USE_NO_UPDATE_CHECK");
+        .env_remove("USE_NO_UPDATE_CHECK")
+        .env_remove("USE_NO_AUTOUPDATE");
     for (k, v) in extra_env {
         cmd.env(k, v);
     }
@@ -55,6 +56,7 @@ fn opt_outs_and_skipped_invocations_print_nothing() {
         ("CI", "true"),
         ("BITWARDEN_USE_NO_UPDATE_CHECK", "1"),
         ("USE_NO_UPDATE_CHECK", "1"),
+        ("USE_NO_AUTOUPDATE", "1"),
     ] {
         let out = run(&["gen-completions", "bash"], &[(k, v)]);
         assert!(out.stderr.is_empty(), "{k}: {:?}", out.stderr);

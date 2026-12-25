@@ -147,7 +147,7 @@ plugin, git checkout), and `upgrade --check` / `upgrade --json` only report. A
 running agent keeps the old version until `bitwarden-use stop-agent`. Once a day any command may print a one-line
 `bitwarden-use X is available` notice on stderr (cached in
 `~/.cache/bitwarden-use/update-check.json`, 2 s timeout); set
-`BITWARDEN_USE_NO_UPDATE_CHECK=1` (or the family-wide `USE_NO_UPDATE_CHECK=1`)
+`BITWARDEN_USE_NO_UPDATE_CHECK=1` (or the family-wide `USE_NO_UPDATE_CHECK=1` / `USE_NO_AUTOUPDATE=1`)
 to turn it off. Neither touches the vault or needs it unlocked.
 
 **With the Claude Code plugin the CLI follows the plugin.** A SessionStart hook
