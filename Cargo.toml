@@ -38,7 +38,7 @@ argon2 = "0.6.0"
 arrayvec = "0.7.6"
 axum = "0.8.8"
 base32 = "0.5.1"
-base64 = "0.22.1"
+base64 = "0.23.1"
 block-padding = "0.3.3"
 cbc = { version = "0.1.2", features = ["alloc", "std"] }
 clap_complete = "4.5.62"
