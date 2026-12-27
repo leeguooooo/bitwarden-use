@@ -40,14 +40,18 @@ curl -fsSL "$url" -o "$tmp/$asset" || err "download failed ($url)"
 
 # A missing checksum is a failed install, never permission to skip verification.
 curl -fsSL "$url.sha256" -o "$tmp/$asset.sha256" || err "checksum download failed"
-want="$(awk 'NR == 1 {print $1}' "$tmp/$asset.sha256")"
-[ "${#want}" -eq 64 ] || err "invalid checksum file"
-case "$want" in *[!0-9a-fA-F]*) err "invalid checksum file" ;; esac
+want=$(awk '
+  NR != 1 || length($1) != 64 || $1 ~ /[^0-9a-fA-F]/ { exit 1 }
+  { print tolower($1) }
+  END { if (NR != 1) exit 1 }
+' "$tmp/$asset.sha256") || err "invalid checksum file"
+# Do not let a successful output parser mask a failed checksum command.
 if command -v sha256sum >/dev/null 2>&1; then
-  got="$(sha256sum "$tmp/$asset" | awk '{print $1}')"
+  result=$(sha256sum "$tmp/$asset") || err "SHA-256 verification failed"
 else
-  got="$(shasum -a 256 "$tmp/$asset" | awk '{print $1}')"
+  result=$(shasum -a 256 "$tmp/$asset") || err "SHA-256 verification failed"
 fi
+got=${result%% *}
 [ "$want" = "$got" ] || err "checksum mismatch"
 printf 'install: checksum ok\n' >&2
 

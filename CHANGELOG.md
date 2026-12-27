@@ -1,3 +1,8 @@
+# 0.12.9
+
+- Reject duplicate checksums and failed SHA-256 commands before extracting the CLI and agent, even if the command printed a matching digest.
+- 安装器遇到重复摘要或 SHA-256 校验命令失败时停止，保留原有命令行工具和后台程序。
+
 # 0.12.8
 
 - Update HKDF to 0.13 using the same SHA-256 implementation as PBKDF2. Update Base64 and the public suffix list.
