@@ -1,3 +1,8 @@
+# 0.12.8
+
+- Update HKDF to 0.13 using the same SHA-256 implementation as PBKDF2. Update Base64 and the public suffix list.
+- 升级 HKDF 至 0.13，使用与 PBKDF2 兼容的 SHA-256 实现。同步更新 Base64 和公共后缀列表。
+
 # 0.12.7
 
 - `USE_NO_AUTOUPDATE` now also stops the daily new-version check, like in every other `*-use` tool. `bitwarden-use upgrade` still works. Releases carry the archive under the shared name `bitwarden-use-darwin-arm64.tar.gz` next to the old one, and one `SHA256SUMS`. Update axum, regex and arrayvec.
