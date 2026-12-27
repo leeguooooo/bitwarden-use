@@ -3,6 +3,7 @@
 import hashlib
 import io
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tarfile
@@ -32,6 +33,14 @@ class InstallTest(unittest.TestCase):
                     tar.addfile(info, io.BytesIO(payload))
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()
             (root / 'fixture.sha256').write_text(('0' * 64 if mode == 'bad_checksum' else digest) + '  fixture.tar.gz\n')
+            if mode == 'duplicate_checksum':
+                sidecar = root / 'fixture.sha256'
+                sidecar.write_text(sidecar.read_text() * 2)
+            if mode in ('failed_sha256sum', 'failed_shasum'):
+                # Only the selected verifier should be visible, even on hosts with both.
+                for cmd in ('sh', 'mktemp', 'rm', 'awk', 'cat', 'cp', 'tar', 'mkdir', 'install', 'mv', 'ln'):
+                    (mocks / cmd).symlink_to(shutil.which(cmd))
+                (mocks / mode.split('_')[1]).write_text('#!/bin/sh\ncat "$FIXTURES/fixture.sha256"\nexit 1\n')
             (mocks / 'uname').write_text('#!/bin/sh\ncase "$1" in -s) echo Darwin;; -m) echo arm64;; esac\n')
             (mocks / 'curl').write_text('''#!/bin/sh
 set -eu
@@ -46,9 +55,12 @@ case "$url" in
 esac
 ''')
             for path in mocks.iterdir():
-                path.chmod(0o755)
+                if not path.is_symlink():
+                    path.chmod(0o755)
             env = dict(os.environ, PATH=str(mocks) + os.pathsep + os.environ['PATH'],
                        BITWARDEN_INSTALL_DIR=str(install), FIXTURES=str(root), TEST_MODE=mode)
+            if mode.startswith('failed_'):
+                env['PATH'] = str(mocks)
             run = subprocess.run(['sh', str(ROOT / 'install.sh')], env=env, capture_output=True, text=True)
             if mode == 'ok':
                 self.assertEqual(run.returncode, 0, run.stderr)
@@ -56,12 +68,15 @@ esac
                 self.assertIn('0.2.0', (install / 'bitwarden-use').read_text())
             else:
                 self.assertNotEqual(run.returncode, 0)
+                if mode.startswith('failed_'):
+                    self.assertIn('SHA-256 verification failed', run.stderr)
                 for binary in ['bitwarden-use', 'bitwarden-use-agent']:
                     self.assertEqual((install / binary).read_text(), 'existing binary')
             self.assertFalse(list(install.glob('.bwu-install.*')))
 
     def test_installer(self):
-        for mode in ['ok', 'missing_checksum', 'bad_checksum', 'missing_agent']:
+        for mode in ['ok', 'missing_checksum', 'bad_checksum', 'missing_agent',
+                     'duplicate_checksum', 'failed_sha256sum', 'failed_shasum']:
             with self.subTest(mode=mode):
                 self.run_case(mode)
 
