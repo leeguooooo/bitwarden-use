@@ -74,7 +74,7 @@ impl Identity {
         )
         .map_err(|_| Error::Pbkdf2)?;
 
-        let hkdf = hkdf::Hkdf::<sha2::Sha256>::from_prk(enc_key)
+        let hkdf = hkdf::Hkdf::<pbkdf2::sha2::Sha256>::from_prk(enc_key)
             .map_err(|_| Error::HkdfExpand)?;
         hkdf.expand(b"enc", enc_key)
             .map_err(|_| Error::HkdfExpand)?;
