@@ -5,20 +5,33 @@ const LEN: usize = 4096;
 static REGION_LOCK_WORKS: std::sync::OnceLock<bool> =
     std::sync::OnceLock::new();
 
+/// Windows does not count how often a page was locked: releasing one secret
+/// would also unlock a neighbour on the same page. Page alignment gives every
+/// secret its own pages there.
+#[cfg_attr(windows, repr(align(4096)))]
+struct Storage(arrayvec::ArrayVec<u8, LEN>);
+
 pub struct Vec {
-    data: Box<arrayvec::ArrayVec<u8, LEN>>,
+    // Dropped in this order: unlocked, then freed. The other way around,
+    // another secret could get the memory in between and be unlocked instead.
     _lock: Option<region::LockGuard>,
+    data: Box<Storage>,
 }
 
 impl Default for Vec {
     fn default() -> Self {
-        let data = Box::new(arrayvec::ArrayVec::<_, LEN>::new());
+        #[cfg(windows)]
+        {
+            static LIMIT: std::sync::Once = std::sync::Once::new();
+            LIMIT.call_once(crate::win::allow_locked_memory);
+        }
+
+        let data = Box::new(Storage(arrayvec::ArrayVec::new()));
+        let region = (data.0.as_ptr(), data.0.capacity());
         let lock = match REGION_LOCK_WORKS.get() {
-            Some(true) => {
-                Some(region::lock(data.as_ptr(), data.capacity()).unwrap())
-            }
+            Some(true) => Some(region::lock(region.0, region.1).unwrap()),
             Some(false) => None,
-            None => match region::lock(data.as_ptr(), data.capacity()) {
+            None => match region::lock(region.0, region.1) {
                 Ok(lock) => {
                     let _ = REGION_LOCK_WORKS.set(true);
                     Some(lock)
@@ -31,7 +44,7 @@ impl Default for Vec {
                 }
             },
         };
-        Self { data, _lock: lock }
+        Self { _lock: lock, data }
     }
 }
 
@@ -41,31 +54,31 @@ impl Vec {
     }
 
     pub fn data(&self) -> &[u8] {
-        self.data.as_slice()
+        self.data.0.as_slice()
     }
 
     pub fn data_mut(&mut self) -> &mut [u8] {
-        self.data.as_mut_slice()
+        self.data.0.as_mut_slice()
     }
 
     pub fn zero(&mut self) {
         self.truncate(0);
-        self.data.extend(std::iter::repeat_n(0, LEN));
+        self.data.0.extend(std::iter::repeat_n(0, LEN));
     }
 
     pub fn extend(&mut self, it: impl Iterator<Item = u8>) {
-        self.data.extend(it);
+        self.data.0.extend(it);
     }
 
     pub fn truncate(&mut self, len: usize) {
-        self.data.truncate(len);
+        self.data.0.truncate(len);
     }
 }
 
 impl Drop for Vec {
     fn drop(&mut self) {
         self.zero();
-        self.data.as_mut().zeroize();
+        self.data.0.zeroize();
     }
 }
 

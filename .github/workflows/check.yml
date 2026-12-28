@@ -35,3 +35,19 @@ jobs:
       - run: python3 tools/test_install.py
       - run: sh tools/test_sync_cli_opt_out.sh
       - run: sh scripts/test-release-assets.sh
+  # Needs a GitHub-hosted runner: the build Mac cannot run Windows programs.
+  windows:
+    if: vars.USE_HOSTED_RUNNERS == 'true' || github.repository_owner != 'leeguooooo'
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+        with:
+          toolchain: stable
+          components: rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo fmt --all --check
+      - run: cargo test --locked --lib --bins
+      - run: cargo test --locked --no-default-features --bin bitwarden-use cli_tests
+      - run: cargo test --locked --test upgrade_notice
+      - run: cargo test --locked --test windows

@@ -15,6 +15,16 @@ impl SshAgent {
         Self { state }
     }
 
+    #[cfg(windows)]
+    pub async fn run(self) -> anyhow::Result<()> {
+        let listener =
+            rbw::win::PipeListener::bind(rbw::dirs::ssh_agent_socket_file())?;
+        ssh_agent_lib::agent::listen(PipeListener(listener), self).await?;
+
+        Ok(())
+    }
+
+    #[cfg(unix)]
     pub async fn run(self) -> anyhow::Result<()> {
         let socket = rbw::dirs::ssh_agent_socket_file();
 
@@ -24,6 +34,32 @@ impl SshAgent {
         ssh_agent_lib::agent::listen(listener, self).await?;
 
         Ok(())
+    }
+}
+
+/// ssh-agent-lib has a listener for named pipes too, but it leaves them
+/// readable by every account on the computer.
+#[cfg(windows)]
+#[derive(Debug)]
+struct PipeListener(rbw::win::PipeListener);
+
+#[cfg(windows)]
+impl ssh_agent_lib::agent::Agent<PipeListener> for SshAgent {
+    fn new_session(
+        &mut self,
+        _socket: &tokio::net::windows::named_pipe::NamedPipeServer,
+    ) -> impl ssh_agent_lib::agent::Session {
+        self.clone()
+    }
+}
+
+#[cfg(windows)]
+#[ssh_agent_lib::async_trait]
+impl ssh_agent_lib::agent::ListeningSocket for PipeListener {
+    type Stream = tokio::net::windows::named_pipe::NamedPipeServer;
+
+    async fn accept(&mut self) -> std::io::Result<Self::Stream> {
+        self.0.accept().await
     }
 }
 

@@ -24,7 +24,7 @@ class ProfileDelegateSmoke(unittest.TestCase):
             registry.write_text(json.dumps({"plugins": {"profile-use@fixture": [{"installPath": str(owner)}]}}))
             source = home / "fixture.profile.json"
             source.write_text('{"profile_name":"fixture"}\n')
-            env = dict(os.environ, HOME=str(home), USE_NO_UPDATE_CHECK="1",
+            env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), USE_NO_UPDATE_CHECK="1",
                        XDG_CONFIG_HOME=str(home / "config"), XDG_CACHE_HOME=str(home / "cache"),
                        XDG_DATA_HOME=str(home / "data"))
             result = subprocess.run([str(binary), "profile", "sync", str(source), "--profile", "fixture",
@@ -32,11 +32,12 @@ class ProfileDelegateSmoke(unittest.TestCase):
                                     env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout), {
-                "binary": "bitwarden-use",
+                "binary": binary.name,
                 "args": ["sync", "--file", str(source), "--folder", "Example", "--profile", "fixture",
                          "--skip-attachments", "--dry-run"],
             })
             self.assertFalse((home / "data/rbw").exists())
+            self.assertFalse((home / ".bitwarden-use").exists())
 
 
 if __name__ == "__main__":

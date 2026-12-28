@@ -59,5 +59,5 @@ if [ "$now" = "$want" ]; then
   echo "bitwarden-use: upgraded the CLI $have -> $want to match the plugin. The next bitwarden-use command restarts the agent, so the vault asks to unlock once."
 else
   echo "$want" > "$skip"
-  echo "bitwarden-use: the CLI is $have but the plugin is $want, and upgrading it failed (see $log). Tell the user; manual upgrade: curl -fsSL https://raw.githubusercontent.com/leeguooooo/bitwarden-use/main/install.sh | sh"
+  echo "bitwarden-use: the CLI is $have but the plugin is $want, and upgrading it failed (see $log). Tell the user; manual upgrade: curl -fsSL https://raw.githubusercontent.com/leeguooooo/bitwarden-use/main/install.sh | sh (Windows, in PowerShell: irm https://raw.githubusercontent.com/leeguooooo/bitwarden-use/main/install.ps1 | iex)"
 fi

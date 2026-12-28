@@ -16,12 +16,15 @@ jobs:
   build:
     name: build ${{ matrix.target }}
     runs-on: ${{ matrix.os == 'build' && fromJSON('["self-hosted","build"]') || matrix.os }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
-        # Self-hosted: only aarch64-apple-darwin, on the build Mac. Intel macOS and Linux binaries need
-        # GitHub-hosted runners and are built only with USE_HOSTED_RUNNERS=true.
-        include: ${{ fromJSON((vars.USE_HOSTED_RUNNERS == 'true' || github.repository_owner != 'leeguooooo') && '[{"os":"macos-15","target":"aarch64-apple-darwin"},{"os":"macos-15-intel","target":"x86_64-apple-darwin"},{"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu"}]' || '[{"os":"build","target":"aarch64-apple-darwin"}]') }}
+        # Self-hosted: only aarch64-apple-darwin, on the build Mac. Intel macOS, Linux and Windows binaries
+        # need GitHub-hosted runners and are built only with USE_HOSTED_RUNNERS=true.
+        include: ${{ fromJSON((vars.USE_HOSTED_RUNNERS == 'true' || github.repository_owner != 'leeguooooo') && '[{"os":"macos-15","target":"aarch64-apple-darwin"},{"os":"macos-15-intel","target":"x86_64-apple-darwin"},{"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu"},{"os":"windows-2025","target":"x86_64-pc-windows-msvc"}]' || '[{"os":"build","target":"aarch64-apple-darwin"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,7 +57,12 @@ jobs:
           PY
       - name: Format and unit tests
         run: |
-          python3 tools/test_install.py
+          # each installer on the systems it is for
+          if [ "$RUNNER_OS" = Windows ]; then
+            cargo test --locked --test windows
+          else
+            python3 tools/test_install.py
+          fi
           cargo fmt --all --check
           cargo test --locked --lib --bins
           cargo test --locked --no-default-features --bin bitwarden-use cli_tests
@@ -62,7 +70,7 @@ jobs:
         run: cargo build --release --locked --target ${{ matrix.target }} --bins
       - name: Verify plugin-only profile delegation
         env:
-          PROFILE_DELEGATE_BINARY: target/${{ matrix.target }}/release/bitwarden-use
+          PROFILE_DELEGATE_BINARY: target/${{ matrix.target }}/release/bitwarden-use${{ runner.os == 'Windows' && '.exe' || '' }}
         run: python3 tools/test_profile_delegate.py
       # Developer ID signing gives every release the same Team ID. The Keychain
       # keys its partition list on the Team ID (unsigned / ad-hoc / self-signed
@@ -98,13 +106,14 @@ jobs:
           done
           security delete-keychain "$kc"
       - name: Package and smoke test
-        shell: bash
         run: |
           set -euo pipefail
+          exe=""
+          if [ "$RUNNER_OS" = Windows ]; then exe=".exe"; fi
           name="bitwarden-use-${{ matrix.target }}"
           mkdir -p "$name"
-          cp "target/${{ matrix.target }}/release/bitwarden-use" "$name/"
-          cp "target/${{ matrix.target }}/release/bitwarden-use-agent" "$name/"
+          cp "target/${{ matrix.target }}/release/bitwarden-use$exe" "$name/"
+          cp "target/${{ matrix.target }}/release/bitwarden-use-agent$exe" "$name/"
           cp LICENSE "$name/"
           cp docs/release.html "$name/0-README.html"
           "$name/bitwarden-use" --version
@@ -113,11 +122,18 @@ jobs:
           "$name/bitwarden-use" folder list --help
           "$name/bitwarden-use" folder create --help
           "$name/bitwarden-use" move --help
-          tar czf "$name.tar.gz" "$name"
-          if command -v sha256sum >/dev/null; then
-            sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          if [ "$RUNNER_OS" = Windows ]; then
+            archive="$name.zip"
+            # Windows' own tar; the one Git brings along cannot write zip files
+            "$(cygpath -S)/tar.exe" -a -c -f "$archive" "$name"
           else
-            shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+            archive="$name.tar.gz"
+            tar czf "$archive" "$name"
+          fi
+          if command -v sha256sum >/dev/null; then
+            sha256sum "$archive" > "$archive.sha256"
+          else
+            shasum -a 256 "$archive" > "$archive.sha256"
           fi
       # Self-hosted: hand the bundle to the publish job through the build Mac's disk (artifact
       # storage is unavailable); upload/download-artifact only on GitHub-hosted runners.
@@ -132,7 +148,8 @@ jobs:
           name: ${{ matrix.target }}
           path: |
             bitwarden-use-*.tar.gz
-            bitwarden-use-*.tar.gz.sha256
+            bitwarden-use-*.zip
+            bitwarden-use-*.sha256
   publish:
     needs: build
     runs-on: ${{ (vars.USE_HOSTED_RUNNERS == 'true' || github.repository_owner != 'leeguooooo') && 'ubuntu-24.04' || fromJSON('["self-hosted","build"]') }}
@@ -155,8 +172,8 @@ jobs:
           merge-multiple: true
       - name: Verify complete release
         run: |
-          # 4 platforms on GitHub-hosted runners, aarch64-apple-darwin alone on the build Mac.
-          test "$(find release -name '*.tar.gz' | wc -l)" -eq "${{ (vars.USE_HOSTED_RUNNERS == 'true' || github.repository_owner != 'leeguooooo') && 4 || 1 }}"
+          # 5 platforms on GitHub-hosted runners, aarch64-apple-darwin alone on the build Mac.
+          test "$(find release -name '*.tar.gz' -o -name '*.zip' | wc -l)" -eq "${{ (vars.USE_HOSTED_RUNNERS == 'true' || github.repository_owner != 'leeguooooo') && 5 || 1 }}"
           cd release
           if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi
           for checksum in *.sha256; do $sum -c "$checksum"; done

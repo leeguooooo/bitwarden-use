@@ -22,10 +22,10 @@ impl Agent {
 
     pub async fn run(
         self,
-        listener: tokio::net::UnixListener,
+        listener: crate::sock::Listener,
     ) -> anyhow::Result<()> {
         pub enum Event {
-            Request(std::io::Result<tokio::net::UnixStream>),
+            Request(std::io::Result<crate::sock::Stream>),
             Timeout(()),
             Sync(()),
             ScreenLocked(()),
@@ -69,9 +69,7 @@ impl Agent {
             .boxed();
 
         let mut streams = vec![
-            tokio_stream::wrappers::UnixListenerStream::new(listener)
-                .map(Event::Request)
-                .boxed(),
+            crate::sock::incoming(listener).map(Event::Request).boxed(),
             tokio_stream::wrappers::UnboundedReceiverStream::new(
                 self.timer_r,
             )
@@ -84,7 +82,7 @@ impl Agent {
             .boxed(),
             notifications,
         ];
-        if lock_on_screen_lock && cfg!(target_os = "macos") {
+        if lock_on_screen_lock && cfg!(any(target_os = "macos", windows)) {
             streams.push(screen);
         }
         let mut stream = futures_util::stream::select_all(streams);

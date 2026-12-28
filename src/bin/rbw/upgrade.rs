@@ -5,9 +5,9 @@
 //! the only state is `${XDG_CACHE_HOME:-~/.cache}/bitwarden-use/
 //! update-check.json`, the only network call is the GitHub releases API, and
 //! whether an agent is running is read from its pidfile (signal 0), never
-//! asked over its socket. Binaries are installed only through install.sh
-//! (sha256-verified, staged, swapped in by rename); skill copies are touched
-//! only with `--skills`.
+//! asked over its socket. Binaries are installed only through install.sh, or
+//! install.ps1 on Windows (sha256-verified, staged, swapped in by rename);
+//! skill copies are touched only with `--skills`.
 
 use std::ffi::OsString;
 use std::io::Write as _;
@@ -19,8 +19,25 @@ use anyhow::Context as _;
 pub const NAME: &str = "bitwarden-use";
 const REPO: &str = "leeguooooo/bitwarden-use";
 const PLUGIN: &str = "bitwarden-use@leeguooooo-plugins";
+#[cfg(not(windows))]
 const INSTALL_SCRIPT: &str =
     "https://raw.githubusercontent.com/leeguooooo/bitwarden-use/main/install.sh";
+#[cfg(windows)]
+const INSTALL_SCRIPT: &str =
+    "https://raw.githubusercontent.com/leeguooooo/bitwarden-use/main/install.ps1";
+const INSTALLER: &str = if cfg!(windows) {
+    "install.ps1"
+} else {
+    "install.sh"
+};
+/// What a user types to install from scratch.
+fn install_command() -> String {
+    if cfg!(windows) {
+        format!("irm {INSTALL_SCRIPT} | iex")
+    } else {
+        format!("curl -fsSL {INSTALL_SCRIPT} | sh")
+    }
+}
 const OPT_OUT_VARS: [&str; 4] = [
     "CI",
     "BITWARDEN_USE_NO_UPDATE_CHECK",
@@ -70,16 +87,36 @@ fn env_nonempty(key: &str) -> Option<OsString> {
     std::env::var_os(key).filter(|v| !v.is_empty())
 }
 
+/// `HOME`, which Git Bash also sets on Windows; other Windows shells only have
+/// `USERPROFILE`.
+pub fn home_dir(get: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let get = |k| get(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    get("HOME").or_else(|| get("USERPROFILE").filter(|_| cfg!(windows)))
+}
+
+/// `std::fs::canonicalize` without the `\\?\` it adds on Windows, which most
+/// programs do not understand.
+fn canonicalize(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    let path = std::fs::canonicalize(path)?;
+    if cfg!(windows) {
+        if let Some(rest) =
+            path.to_str().and_then(|p| p.strip_prefix(r"\\?\"))
+        {
+            // not \\?\UNC\server\share
+            if rest.as_bytes().get(1) == Some(&b':') {
+                return Ok(PathBuf::from(rest));
+            }
+        }
+    }
+    Ok(path)
+}
+
 pub fn cache_file(get: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let base = get("XDG_CACHE_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .or_else(|| {
-            get("HOME")
-                .filter(|v| !v.is_empty())
-                .map(|h| PathBuf::from(h).join(".cache"))
-        })?;
+        .or_else(|| home_dir(&get).map(|h| h.join(".cache")))?;
     Some(base.join(NAME).join("update-check.json"))
 }
 
@@ -377,13 +414,12 @@ fn git_toplevel(dir: &Path) -> Option<PathBuf> {
 /// repository, so it does not count.
 fn owned_git_root(resolved: &Path, skills_dir: &Path) -> Option<PathBuf> {
     let root = git_toplevel(resolved)?;
-    let root_real =
-        std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+    let root_real = canonicalize(&root).unwrap_or_else(|_| root.clone());
     if root_real == resolved {
         return Some(root);
     }
-    let skills_real = std::fs::canonicalize(skills_dir)
-        .unwrap_or_else(|_| skills_dir.to_path_buf());
+    let skills_real =
+        canonicalize(skills_dir).unwrap_or_else(|_| skills_dir.to_path_buf());
     (!skills_real.starts_with(&root_real)).then_some(root)
 }
 
@@ -406,12 +442,11 @@ pub fn find_skills(home: &Path) -> Vec<Skill> {
     let mut seen: Vec<PathBuf> = vec![];
     for dir in [".agents/skills", ".claude/skills", ".codex/skills"] {
         let link = home.join(dir).join(NAME);
-        let Ok(resolved) = std::fs::canonicalize(&link) else {
+        let Ok(resolved) = canonicalize(&link) else {
             continue;
         };
         // A link into the plugin cache is the plugin channel's business.
-        if std::fs::canonicalize(&plugin_cache)
-            .is_ok_and(|p| resolved.starts_with(p))
+        if canonicalize(&plugin_cache).is_ok_and(|p| resolved.starts_with(p))
         {
             continue;
         }
@@ -442,6 +477,20 @@ pub fn find_skills(home: &Path) -> Vec<Skill> {
     skills
 }
 
+#[cfg(windows)]
+fn find_on_path(
+    bin: &str,
+    path: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
+    Some(rbw::win::resolve_command(
+        bin.as_ref(),
+        path,
+        std::env::var_os("PATHEXT").as_deref(),
+    ))
+    .filter(|p| p.is_absolute())
+}
+
+#[cfg(not(windows))]
 fn find_on_path(
     bin: &str,
     path: Option<&std::ffi::OsStr>,
@@ -516,6 +565,17 @@ pub fn refresh_skill(
 
 // ---------------------------------------------------------------- agent
 
+#[cfg(unix)]
+fn is_alive(pid: i32) -> bool {
+    rustix::process::Pid::from_raw(pid)
+        .is_some_and(|pid| rustix::process::test_kill_process(pid).is_ok())
+}
+
+#[cfg(windows)]
+fn is_alive(pid: i32) -> bool {
+    u32::try_from(pid).is_ok_and(|pid| rbw::win::Process::open(pid).is_some())
+}
+
 /// Reads the agent's pidfile and asks the kernel whether that process is
 /// alive (signal 0). Never connects to the agent's socket.
 pub fn agent_state(pidfile: &Path) -> AgentState {
@@ -523,11 +583,7 @@ pub fn agent_state(pidfile: &Path) -> AgentState {
         .ok()
         .and_then(|s| s.trim().parse::<i32>().ok())
         .filter(|p| *p > 0)
-        .filter(|p| {
-            rustix::process::Pid::from_raw(*p).is_some_and(|pid| {
-                rustix::process::test_kill_process(pid).is_ok()
-            })
-        });
+        .filter(|p| is_alive(*p));
     let note = if pid.is_some() {
         format!(
             "a running {NAME}-agent keeps its old version until it restarts; \
@@ -588,7 +644,10 @@ pub fn install_route(exe: &Path, cargo_bin: Option<&Path>) -> Route {
     if cargo_bin.is_some_and(|c| dir == c) {
         return Route::Cargo;
     }
-    if dir.join(format!("{NAME}-agent")).is_file() {
+    if dir
+        .join(format!("{NAME}-agent{}", std::env::consts::EXE_SUFFIX))
+        .is_file()
+    {
         return Route::Installer(dir.to_path_buf());
     }
     Route::Unknown(dir.to_path_buf())
@@ -601,7 +660,7 @@ pub fn install_channel(route: &Route, target: &str) -> InstallChannel {
             path: dir.display().to_string(),
             upgradable: true,
             hint: format!(
-                "{NAME} upgrade (runs install.sh into {})",
+                "{NAME} upgrade (runs {INSTALLER} into {})",
                 dir.display()
             ),
         },
@@ -634,8 +693,9 @@ pub fn install_channel(route: &Route, target: &str) -> InstallChannel {
             upgradable: false,
             hint: format!(
                 "no {NAME}-agent next to this binary, so it was not put \
-                 there by install.sh; update it the way you installed it, \
-                 or reinstall with: curl -fsSL {INSTALL_SCRIPT} | sh"
+                 there by {INSTALLER}; update it the way you installed it, \
+                 or reinstall with: {}",
+                install_command()
             ),
         },
     }
@@ -645,10 +705,68 @@ fn cargo_bin() -> Option<PathBuf> {
     env_nonempty("CARGO_HOME")
         .map(PathBuf::from)
         .or_else(|| {
-            env_nonempty("HOME").map(|h| PathBuf::from(h).join(".cargo"))
+            home_dir(|k| std::env::var_os(k)).map(|h| h.join(".cargo"))
         })
         .map(|c| c.join("bin"))
-        .and_then(|p| std::fs::canonicalize(p).ok())
+        .and_then(|p| canonicalize(p).ok())
+}
+
+/// As below, with install.ps1.
+#[cfg(windows)]
+fn run_installer(dir: &Path, target: &str) -> anyhow::Result<()> {
+    let url = env_nonempty("BITWARDEN_USE_INSTALLER_URL").map_or_else(
+        || INSTALL_SCRIPT.to_string(),
+        |s| s.to_string_lossy().into_owned(),
+    );
+    let url =
+        reqwest::Url::parse(&url).context("invalid installer address")?;
+    let script = if url.scheme() == "file" {
+        let path = url
+            .to_file_path()
+            .map_err(|()| anyhow::anyhow!("invalid installer address"))?;
+        std::fs::read(path)?
+    } else {
+        reqwest::blocking::Client::builder()
+            .timeout(UPGRADE_TIMEOUT)
+            .user_agent(concat!("bitwarden-use/", env!("CARGO_PKG_VERSION")))
+            .build()?
+            .get(url)
+            .send()?
+            .error_for_status()?
+            .bytes()?
+            .to_vec()
+    };
+    let temp = tempfile::tempdir()?;
+    let file = temp.path().join(INSTALLER);
+    std::fs::write(&file, script)?;
+    // The Windows PowerShell every Windows has, by its full path. A
+    // PSModulePath inherited from PowerShell 7 would make it load modules
+    // that it cannot use.
+    let system = std::env::var_os("SystemRoot")
+        .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+    let status = std::process::Command::new(
+        system.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
+    )
+    .args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+    ])
+    .arg("-File")
+    .arg(&file)
+    .env_remove("PSModulePath")
+    .env("BITWARDEN_INSTALL_DIR", dir)
+    .env("BITWARDEN_VERSION", format!("v{target}"))
+    // whoever runs `upgrade` already has it where they want it
+    .env("BITWARDEN_NO_MODIFY_PATH", "1")
+    .stdin(std::process::Stdio::null())
+    // keep our stdout for the summary; errors go to stderr
+    .stdout(std::process::Stdio::null())
+    .status()
+    .context("could not run powershell")?;
+    anyhow::ensure!(status.success(), "{INSTALLER} failed ({status})");
+    Ok(())
 }
 
 /// Runs the repo's install.sh pinned to `v<target>` into `dir`. The script
@@ -656,6 +774,7 @@ fn cargo_bin() -> Option<PathBuf> {
 /// for a successful empty script. install.sh refuses a missing or wrong
 /// sha256, validates both binaries, and swaps them in by rename, so on any
 /// failure the installed pair is left as it was.
+#[cfg(not(windows))]
 fn run_installer(dir: &Path, target: &str) -> anyhow::Result<()> {
     let script = env_nonempty("BITWARDEN_USE_INSTALLER_URL").map_or_else(
         || INSTALL_SCRIPT.to_string(),
@@ -749,10 +868,10 @@ pub fn run(opts: &Options) -> i32 {
         |t| parse_version(t) != parse_version(current),
     );
 
-    let home = env_nonempty("HOME").map(PathBuf::from);
+    let home = home_dir(|k| std::env::var_os(k));
     let skills = home.as_deref().map(find_skills).unwrap_or_default();
     let exe = std::env::current_exe()
-        .and_then(std::fs::canonicalize)
+        .and_then(canonicalize)
         .unwrap_or_else(|_| PathBuf::from(NAME));
     let route = install_route(&exe, cargo_bin().as_deref());
     let channel = install_channel(&route, &target);
@@ -810,7 +929,7 @@ pub fn run(opts: &Options) -> i32 {
             );
             return 2;
         }
-        let bin = dir.join(NAME);
+        let bin = dir.join(format!("{NAME}{}", std::env::consts::EXE_SUFFIX));
         match installed_version(&bin) {
             Some(v) if v == target => {
                 let _ = writeln!(
@@ -824,11 +943,12 @@ pub fn run(opts: &Options) -> i32 {
             }
             got => {
                 eprintln!(
-                    "{NAME} upgrade: install.sh finished but {} reports {}; \
-                     expected {target}. Check which {NAME} is first on PATH, \
-                     or reinstall: curl -fsSL {INSTALL_SCRIPT} | sh",
+                    "{NAME} upgrade: {INSTALLER} finished but {} reports \
+                     {}; expected {target}. Check which {NAME} is first on \
+                     PATH, or reinstall: {}",
                     bin.display(),
-                    got.as_deref().unwrap_or("no version")
+                    got.as_deref().unwrap_or("no version"),
+                    install_command()
                 );
                 code = 1;
             }
@@ -1002,15 +1122,20 @@ mod tests {
 
     #[test]
     fn cache_location() {
+        let xdg = if cfg!(windows) { "C:/x" } else { "/x" };
         assert_eq!(
-            cache_file(env(&[("HOME", "/h"), ("XDG_CACHE_HOME", "/x")])),
-            Some(PathBuf::from("/x/bitwarden-use/update-check.json"))
+            cache_file(env(&[("HOME", "/h"), ("XDG_CACHE_HOME", xdg)])),
+            Some(Path::new(xdg).join("bitwarden-use/update-check.json"))
         );
         assert_eq!(
             cache_file(env(&[("HOME", "/h")])),
             Some(PathBuf::from("/h/.cache/bitwarden-use/update-check.json"))
         );
         assert_eq!(cache_file(env(&[])), None);
+        assert_eq!(
+            cache_file(env(&[("USERPROFILE", "/u")])).is_some(),
+            cfg!(windows)
+        );
     }
 
     #[test]
@@ -1189,6 +1314,8 @@ mod tests {
         );
     }
 
+    // creating symlinks takes special rights on Windows
+    #[cfg(unix)]
     #[test]
     fn skill_channels() {
         let dir = tempfile::tempdir().unwrap();
@@ -1273,7 +1400,7 @@ mod tests {
         // A dotfiles repo tracking ~/.claude: pulling it would move someone
         // else's repository, so the skill folder counts as a plain copy.
         let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().canonicalize().unwrap();
+        let home = canonicalize(dir.path()).unwrap();
         let claude = home.join(".claude");
         let skill = claude.join("skills/bitwarden-use");
         std::fs::create_dir_all(&skill).unwrap();
@@ -1323,7 +1450,7 @@ mod tests {
     #[test]
     fn install_routes() {
         let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().canonicalize().unwrap().join("bin");
+        let bin = canonicalize(dir.path()).unwrap().join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("bitwarden-use"), "").unwrap();
         let cargo = Path::new("/home/u/.cargo/bin");
@@ -1332,7 +1459,14 @@ mod tests {
             install_route(&bin.join("bitwarden-use"), Some(cargo)),
             Route::Unknown(bin.clone())
         );
-        std::fs::write(bin.join("bitwarden-use-agent"), "").unwrap();
+        std::fs::write(
+            bin.join(format!(
+                "bitwarden-use-agent{}",
+                std::env::consts::EXE_SUFFIX
+            )),
+            "",
+        )
+        .unwrap();
         assert_eq!(
             install_route(&bin.join("bitwarden-use"), Some(cargo)),
             Route::Installer(bin.clone())

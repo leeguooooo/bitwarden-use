@@ -2,15 +2,23 @@ use std::io::{BufRead as _, Write as _};
 
 use anyhow::Context as _;
 
-pub struct Sock(std::os::unix::net::UnixStream);
+#[cfg(unix)]
+type Stream = std::os::unix::net::UnixStream;
+#[cfg(windows)]
+type Stream = std::fs::File;
+
+pub struct Sock(Stream);
 
 impl Sock {
     // not returning anyhow::Result here because we want to be able to handle
     // specific kinds of std::io::Results differently
     pub fn connect() -> std::io::Result<Self> {
-        Ok(Self(std::os::unix::net::UnixStream::connect(
-            rbw::dirs::socket_file(),
-        )?))
+        let path = rbw::dirs::socket_file();
+        #[cfg(unix)]
+        let stream = Stream::connect(path)?;
+        #[cfg(windows)]
+        let stream = rbw::win::connect_pipe(&path)?;
+        Ok(Self(stream))
     }
 
     pub fn send(

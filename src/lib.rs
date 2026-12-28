@@ -22,3 +22,5 @@ pub mod keychain;
 pub mod mutation;
 pub mod reveal;
 pub mod touchid;
+#[cfg(windows)]
+pub mod win;

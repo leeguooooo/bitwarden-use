@@ -2,6 +2,7 @@ use anyhow::Context as _;
 
 mod actions;
 mod agent;
+#[cfg_attr(windows, path = "daemon_windows.rs")]
 mod daemon;
 mod debugger;
 mod notifications;

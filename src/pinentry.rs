@@ -22,6 +22,12 @@ pub async fn getpin(
         return macos_dialog(desc, err).await;
     }
 
+    // Windows has no pinentry of its own, and the agent has no terminal.
+    #[cfg(windows)]
+    if pinentry.is_empty() || pinentry == "pinentry" {
+        return windows_dialog(prompt, desc, err).await;
+    }
+
     let mut opts = tokio::process::Command::new(pinentry);
     opts.stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped());
@@ -162,6 +168,33 @@ async fn macos_dialog(
     }
     buf.truncate(len);
     Ok(crate::locked::Password::new(buf))
+}
+
+#[cfg(windows)]
+async fn windows_dialog(
+    prompt: &str,
+    desc: &str,
+    err: Option<&str>,
+) -> Result<crate::locked::Password> {
+    // API key prompts are written for the pinentry protocol, where "_" marks
+    // the shortcut key and "__" is a literal one
+    let prompt = prompt.replace("__", "_");
+    let desc = desc.to_string();
+    let err = err.map(str::to_string);
+    let answer = tokio::task::spawn_blocking(move || {
+        crate::win::prompt::ask(&prompt, &desc, err.as_deref())
+    })
+    .await
+    .map_err(|e| Error::PinentryErrorMessage {
+        error: e.to_string(),
+    })?;
+    match answer {
+        Ok(Some(password)) => Ok(password),
+        Ok(None) => Err(Error::PinentryCancelled),
+        Err(e) => Err(Error::PinentryErrorMessage {
+            error: format!("{e:#}"),
+        }),
+    }
 }
 
 async fn read_password<R>(

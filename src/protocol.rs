@@ -1,5 +1,3 @@
-use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
-
 pub const VERSION: u32 = {
     const fn unwrap(res: &Result<u32, std::num::ParseIntError>) -> u32 {
         match res {
@@ -85,12 +83,36 @@ pub static ENVIRONMENT_VARIABLES_OS: std::sync::LazyLock<
 #[derive(Hash, PartialEq, Eq, Debug, Clone)]
 struct SerializableOsString(std::ffi::OsString);
 
+#[cfg(unix)]
+fn os_string_to_bytes(s: &std::ffi::OsStr) -> std::borrow::Cow<'_, [u8]> {
+    std::os::unix::ffi::OsStrExt::as_bytes(s).into()
+}
+
+#[cfg(unix)]
+fn os_string_from_bytes(bytes: Vec<u8>) -> std::ffi::OsString {
+    std::os::unix::ffi::OsStringExt::from_vec(bytes)
+}
+
+// These only carry a tty name and display settings, neither of which can hold
+// an unpaired surrogate in practice.
+#[cfg(windows)]
+fn os_string_to_bytes(s: &std::ffi::OsStr) -> std::borrow::Cow<'_, [u8]> {
+    s.to_string_lossy().into_owned().into_bytes().into()
+}
+
+#[cfg(windows)]
+fn os_string_from_bytes(bytes: Vec<u8>) -> std::ffi::OsString {
+    String::from_utf8_lossy(&bytes).into_owned().into()
+}
+
 impl serde::Serialize for SerializableOsString {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
     {
-        serializer.serialize_str(&crate::base64::encode(self.0.as_bytes()))
+        serializer.serialize_str(&crate::base64::encode(os_string_to_bytes(
+            &self.0,
+        )))
     }
 }
 
@@ -115,7 +137,7 @@ impl<'de> serde::Deserialize<'de> for SerializableOsString {
             where
                 E: serde::de::Error,
             {
-                Ok(SerializableOsString(std::ffi::OsString::from_vec(
+                Ok(SerializableOsString(os_string_from_bytes(
                     crate::base64::decode(s).map_err(|_| {
                         E::invalid_value(serde::de::Unexpected::Str(s), &self)
                     })?,
