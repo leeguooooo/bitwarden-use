@@ -19,6 +19,8 @@ try {
   }
   $foreign = Join-Path $bin 'bitwarden-use.exe.other.old'
   [IO.File]::WriteAllText($foreign, 'foreign')
+  $staged = Join-Path $bin 'bwu.exe.other.new'
+  [IO.File]::WriteAllText($staged, 'other')
   . ([scriptblock]::Create($fn.Extent.Text))
   $lock = [IO.File]::Open((Join-Path $bin '.bitwarden-use.install.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
   try {
@@ -29,9 +31,14 @@ try {
   $aliasPath = Join-Path $bin bwu.exe
   [void][IO.Directory]::CreateDirectory($aliasPath)
   $fault = $fn.Extent.Text.Replace('[IO.File]::Delete($target)', 'if ($target.EndsWith("agent.exe")) { throw "locked" }; [IO.File]::Delete($target)')
+  if ($env:OS -eq 'Windows_NT') {
+    # Hold the real replacement open without sharing delete access.
+    $fault = $fn.Extent.Text.Replace('[IO.File]::Delete($target)', 'if ($target.EndsWith("agent.exe")) { $script:busyFile = [IO.File]::OpenRead($target) }; [IO.File]::Delete($target)')
+  }
   . ([scriptblock]::Create($fault))
   try { Replace-Programs $bin $src $names broken; throw 'expected failure' }
   catch { Check ($_.Exception.Message -like '*rollback incomplete*') 'reports incomplete restore' }
+  finally { if ($script:busyFile) { $script:busyFile.Dispose() } }
   Check ([IO.File]::ReadAllText((Join-Path $bin 'bitwarden-use-agent.exe.broken.old')) -eq 'old') 'retained backup'
   Check ([IO.File]::ReadAllText((Join-Path $bin 'bitwarden-use.exe')) -eq 'old') 'independent restore'
   [IO.Directory]::Delete($aliasPath)
@@ -40,6 +47,7 @@ try {
   Check ([IO.File]::ReadAllText($aliasPath) -eq 'new') 'installed alias'
   Check ([IO.File]::ReadAllText($foreign) -eq 'foreign') 'foreign backup'
   Check ([IO.File]::Exists((Join-Path $bin 'bitwarden-use-agent.exe.broken.old'))) 'previous backup'
-  Check ([IO.Directory]::GetFiles($bin, '*.new').Count -eq 0) 'staging cleanup'
+  Check ([IO.File]::ReadAllText($staged) -eq 'other') 'foreign staging'
+  Check ([IO.Directory]::GetFiles($bin, '*.new').Count -eq 1) 'staging cleanup'
   Write-Host 'PASS: install, lock, rollback, backup and cleanup'
 } finally { [IO.Directory]::Delete($root, $true) }

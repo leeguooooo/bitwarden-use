@@ -301,6 +301,13 @@ fn installer_refuses_bad_downloads_and_keeps_what_is_installed() {
             vec![(ZIP, good.clone()), (SUM, sum.repeat(2))],
         ),
         (
+            "invalid checksum",
+            vec![
+                (ZIP, good.clone()),
+                (SUM, format!("{}  wrong.zip", sha256(&good)).into_bytes()),
+            ],
+        ),
+        (
             "agent.exe missing",
             vec![(ZIP, partial.clone()), (SUM, sha256(&partial).into())],
         ),

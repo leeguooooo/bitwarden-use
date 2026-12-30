@@ -64,7 +64,7 @@ function Install-BitwardenUse {
             [IO.File]::Move("$target.$id.old", $target)
           }
         } catch {
-          $failed += "$target ($($_.Exception.GetBaseException().Message))"
+          $failed += "$target (check backup $target.$id.old): $($_.Exception.GetBaseException().Message)"
         }
       }
       if ($failed.Count) {
@@ -113,8 +113,9 @@ function Install-BitwardenUse {
     } finally {
       $client.Dispose()
     }
-    if ($checksum -notmatch '^([0-9a-fA-F]{64})(\s+[^\r\n]*)?$') { Fail 'invalid checksum file' }
+    if ($checksum -notmatch '^([0-9a-fA-F]{64})(?:[ \t]+\*?([^\r\n]+))?$') { Fail 'invalid checksum file' }
     $want = $Matches[1]
+    if ($Matches[2] -and $Matches[2] -cne $asset) { Fail 'invalid checksum filename' }
     $sha256 = [Security.Cryptography.SHA256]::Create()
     $stream = [IO.File]::OpenRead($archive)
     try {
