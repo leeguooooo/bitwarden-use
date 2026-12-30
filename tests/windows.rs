@@ -398,12 +398,13 @@ fn upgrade_replaces_the_program_that_is_running_it() {
 
 #[test]
 fn installer_serializes_writers_and_preserves_failed_restores() {
-    let out = Command::new(system32(r"WindowsPowerShell\v1.0\powershell.exe"))
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy"])
-        .args(["Bypass", "-File"])
-        .arg(installer().with_file_name("tools").join("test_install.ps1"))
-        .env_remove("PSModulePath")
-        .output()
-        .unwrap();
+    let out =
+        Command::new(system32(r"WindowsPowerShell\v1.0\powershell.exe"))
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy"])
+            .args(["Bypass", "-File"])
+            .arg(installer().with_file_name("tools").join("test_install.ps1"))
+            .env_remove("PSModulePath")
+            .output()
+            .unwrap();
     assert!(out.status.success(), "{}", text(&out.stderr));
 }
