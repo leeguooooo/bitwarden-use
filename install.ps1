@@ -25,6 +25,64 @@ function Install-BitwardenUse {
 
   function Fail($message) { throw "install: $message" }
 
+  # One writer per destination. Windows closes the lock if the installer exits.
+  function Replace-Programs($dir, $sourceDir, $programs, $id) {
+    [void][IO.Directory]::CreateDirectory($dir)
+    $lockPath = Join-Path $dir '.bitwarden-use.install.lock'
+    try {
+      $lock = [IO.FileStream]::new($lockPath, [IO.FileMode]::OpenOrCreate,
+        [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
+    } catch {
+      Fail "cannot lock $dir for installation: $($_.Exception.GetBaseException().Message)"
+    }
+    $done = @()
+    $committed = $false
+    try {
+      foreach ($program in $programs) {
+        [IO.File]::Copy((Join-Path $sourceDir $program), (Join-Path $dir "$program.$id.new"))
+      }
+      $alias = Join-Path $dir "bwu.exe.$id.new"
+      try {
+        [void](New-Item -ItemType HardLink -Path $alias -Value (Join-Path $dir "bitwarden-use.exe.$id.new"))
+      } catch {
+        [IO.File]::Copy((Join-Path $sourceDir 'bitwarden-use.exe'), $alias)
+      }
+      foreach ($program in $programs + 'bwu.exe') {
+        $target = Join-Path $dir $program
+        if ([IO.File]::Exists($target)) { [IO.File]::Move($target, "$target.$id.old") }
+        $done += $target
+        [IO.File]::Move("$target.$id.new", $target)
+      }
+      $committed = $true
+    } catch {
+      $reason = $_.Exception.GetBaseException().Message
+      $failed = @()
+      foreach ($target in $done) {
+        try {
+          [IO.File]::Delete($target)
+          if ([IO.File]::Exists("$target.$id.old")) {
+            [IO.File]::Move("$target.$id.old", $target)
+          }
+        } catch {
+          $failed += "$target ($($_.Exception.GetBaseException().Message))"
+        }
+      }
+      if ($failed.Count) {
+        Fail "rollback incomplete for $($failed -join ', '); retain any .$id.old backups in $dir. Original error: $reason"
+      }
+      Fail "could not replace the installed programs, nothing changed: $reason"
+    } finally {
+      foreach ($program in $programs + 'bwu.exe') {
+        $target = Join-Path $dir $program
+        try { [IO.File]::Delete("$target.$id.new") } catch { }
+        if ($committed) {
+          try { [IO.File]::Delete("$target.$id.old") } catch { }
+        }
+      }
+      $lock.Dispose()
+    }
+  }
+
   # ARM64 Windows runs the x64 build.
   if (-not [Environment]::Is64BitOperatingSystem) { Fail 'unsupported platform: 32-bit Windows' }
 
@@ -81,48 +139,7 @@ function Install-BitwardenUse {
     $reported = & (Join-Path $source[0] 'bitwarden-use.exe') --version
     if ($LASTEXITCODE -ne 0) { Fail 'downloaded CLI cannot run' }
 
-    # Windows does not let a running program be overwritten or deleted, but it can
-    # be renamed: move the old ones aside, and back again if anything goes wrong.
-    [void][IO.Directory]::CreateDirectory($dir)
-    foreach ($program in $programs) {
-      [IO.File]::Copy((Join-Path $source[0] $program), (Join-Path $dir "$program.$id.new"))
-    }
-    # `bwu`, the short name, is a second name for the same file where possible.
-    $alias = Join-Path $dir "bwu.exe.$id.new"
-    try {
-      [void](New-Item -ItemType HardLink -Path $alias -Value (Join-Path $dir "bitwarden-use.exe.$id.new"))
-    } catch {
-      [IO.File]::Copy((Join-Path $source[0] 'bitwarden-use.exe'), $alias, $true)
-    }
-    $done = @()
-    try {
-      foreach ($program in $programs + 'bwu.exe') {
-        $target = Join-Path $dir $program
-        if ([IO.File]::Exists($target)) { [IO.File]::Move($target, "$target.$id.old") }
-        $done += $target
-        [IO.File]::Move("$target.$id.new", $target)
-      }
-    } catch {
-      $reason = $_.Exception.GetBaseException().Message
-      foreach ($target in $done) {
-        if ([IO.File]::Exists("$target.$id.old")) {
-          [IO.File]::Delete($target)
-          [IO.File]::Move("$target.$id.old", $target)
-        } elseif ([IO.File]::Exists($target)) {
-          [IO.File]::Delete($target)
-        }
-      }
-      Fail "could not replace the installed programs, nothing changed: $reason"
-    } finally {
-      # Also what earlier upgrades had to leave behind because it was still running.
-      foreach ($program in $programs + 'bwu.exe') {
-        foreach ($pattern in "$program.*.old", "$program.*.new") {
-          foreach ($file in [IO.Directory]::GetFiles($dir, $pattern)) {
-            try { [IO.File]::Delete($file) } catch { }
-          }
-        }
-      }
-    }
+    Replace-Programs $dir $source[0] $programs $id
   } finally {
     try { [IO.Directory]::Delete($temp, $true) } catch { }
   }

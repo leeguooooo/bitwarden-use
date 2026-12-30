@@ -924,6 +924,9 @@ pub fn run(opts: &Options) -> i32 {
         let _ = writeln!(out, "{line}");
     } else if let Route::Installer(dir) = &route {
         if let Err(e) = run_installer(dir, &target) {
+            #[cfg(windows)]
+            eprintln!("{NAME} upgrade: {e:#}; verify the installation and keep any rollback backups");
+            #[cfg(not(windows))]
             eprintln!(
                 "{NAME} upgrade: {e:#}; the installed {current} is unchanged"
             );

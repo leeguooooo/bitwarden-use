@@ -382,7 +382,7 @@ fn upgrade_replaces_the_program_that_is_running_it() {
 
     let out = upgrade("http://127.0.0.1:9");
     assert_eq!(out.status.code(), Some(2), "{}", text(&out.stderr));
-    assert!(text(&out.stderr).contains("is unchanged"));
+    assert!(text(&out.stderr).contains("verify the installation"));
     assert!(std::fs::read(&cli).unwrap().ends_with(b"old"));
 
     // The archive holds this version, not 0.0.1, and `upgrade` must notice.
@@ -394,4 +394,16 @@ fn upgrade_replaces_the_program_that_is_running_it() {
         std::fs::read(bin.join("bitwarden-use-agent.exe")).unwrap(),
         std::fs::read(AGENT).unwrap()
     );
+}
+
+#[test]
+fn installer_serializes_writers_and_preserves_failed_restores() {
+    let out = Command::new(system32(r"WindowsPowerShell\v1.0\powershell.exe"))
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy"])
+        .args(["Bypass", "-File"])
+        .arg(installer().with_file_name("tools").join("test_install.ps1"))
+        .env_remove("PSModulePath")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
 }
