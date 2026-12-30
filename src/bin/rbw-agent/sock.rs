@@ -1,10 +1,20 @@
 use anyhow::Context as _;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _};
 
-pub struct Sock(tokio::net::UnixStream);
+#[cfg(unix)]
+pub type Stream = tokio::net::UnixStream;
+#[cfg(windows)]
+pub type Stream = tokio::net::windows::named_pipe::NamedPipeServer;
+
+#[cfg(unix)]
+pub type Listener = tokio::net::UnixListener;
+#[cfg(windows)]
+pub type Listener = rbw::win::PipeListener;
+
+pub struct Sock(Stream);
 
 impl Sock {
-    pub fn new(s: tokio::net::UnixStream) -> Self {
+    pub fn new(s: Stream) -> Self {
         Self(s)
     }
 
@@ -45,7 +55,35 @@ impl Sock {
     }
 }
 
-pub fn listen() -> anyhow::Result<tokio::net::UnixListener> {
+/// The connections `listener` accepts, one after the other.
+#[cfg(unix)]
+pub fn incoming(
+    listener: Listener,
+) -> impl futures_util::Stream<Item = std::io::Result<Stream>> + Send {
+    tokio_stream::wrappers::UnixListenerStream::new(listener)
+}
+
+/// The connections `listener` accepts, one after the other.
+#[cfg(windows)]
+pub fn incoming(
+    listener: Listener,
+) -> impl futures_util::Stream<Item = std::io::Result<Stream>> + Send {
+    futures_util::stream::unfold(listener, |mut listener| async move {
+        Some((listener.accept().await, listener))
+    })
+}
+
+#[cfg(windows)]
+pub fn listen() -> anyhow::Result<Listener> {
+    let path = rbw::dirs::socket_file();
+    let listener = rbw::win::PipeListener::bind(path.clone())
+        .context("failed to listen on named pipe")?;
+    log::debug!("listening on named pipe {}", path.to_string_lossy());
+    Ok(listener)
+}
+
+#[cfg(unix)]
+pub fn listen() -> anyhow::Result<Listener> {
     let path = rbw::dirs::socket_file();
     // if the socket already doesn't exist, that's fine
     let _ = std::fs::remove_file(&path);

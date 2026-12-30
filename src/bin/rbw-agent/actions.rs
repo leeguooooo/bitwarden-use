@@ -831,6 +831,12 @@ pub async fn clipboard_store(
                 use arboard::SetExtApple as _;
                 set.exclude_from_history()
             };
+            // Same for the clipboard history (Win+V) and its cloud sync.
+            #[cfg(windows)]
+            let set = {
+                use arboard::SetExtWindows as _;
+                set.exclude_from_monitoring()
+            };
             set.text(text).map_err(|e| {
                 anyhow::anyhow!("couldn't store value to clipboard: {e}")
             })?;
@@ -1101,7 +1107,10 @@ pub async fn unlock_keychain(
     environment: &rbw::protocol::Environment,
     store: bool,
 ) -> anyhow::Result<()> {
-    anyhow::ensure!(cfg!(target_os = "macos"), "--keychain requires macOS");
+    anyhow::ensure!(
+        cfg!(any(target_os = "macos", windows)),
+        "--keychain requires macOS or Windows"
+    );
     unlock_state(state, environment, Some(store)).await?;
     respond_ack(sock).await
 }

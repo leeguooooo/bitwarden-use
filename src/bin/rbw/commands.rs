@@ -2367,7 +2367,12 @@ fn run_agent() -> anyhow::Result<()> {
         std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
-            .map(|dir| dir.join("bitwarden-use-agent"))
+            .map(|dir| {
+                dir.join(format!(
+                    "bitwarden-use-agent{}",
+                    std::env::consts::EXE_SUFFIX
+                ))
+            })
             .filter(|p| p.exists())
             .map_or_else(
                 || std::ffi::OsString::from("bitwarden-use-agent"),
@@ -2567,7 +2572,15 @@ pub fn run(
             *value = decrypted.secret_value(Some("totp"))?;
         }
     }
-    let mut cmd = std::process::Command::new(&command[0]);
+    #[cfg(windows)]
+    let program = rbw::win::resolve_command(
+        command[0].as_ref(),
+        std::env::var_os("PATH").as_deref(),
+        std::env::var_os("PATHEXT").as_deref(),
+    );
+    #[cfg(not(windows))]
+    let program = &command[0];
+    let mut cmd = std::process::Command::new(program);
     cmd.args(&command[1..]).envs(vars);
     #[cfg(unix)]
     {
@@ -2577,6 +2590,8 @@ pub fn run(
     }
     #[cfg(not(unix))]
     {
+        #[cfg(windows)]
+        rbw::win::ignore_ctrl_c();
         let status = cmd
             .status()
             .with_context(|| format!("couldn't run {}", command[0]))?;
@@ -4846,7 +4861,10 @@ mod fido2_assert_tests {
 }
 
 pub fn unlock_keychain(store: bool) -> anyhow::Result<()> {
-    anyhow::ensure!(cfg!(target_os = "macos"), "--keychain requires macOS");
+    anyhow::ensure!(
+        cfg!(any(target_os = "macos", windows)),
+        "--keychain requires macOS or Windows"
+    );
     ensure_agent()?;
     crate::actions::unlock_keychain(store)
 }

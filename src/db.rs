@@ -346,6 +346,9 @@ fn save_atomic(file: &std::path::Path, json: &[u8]) -> Result<()> {
         tempfile::NamedTempFile::new_in(parent).map_err(error)?;
     temporary.write_all(json).map_err(error)?;
     temporary.as_file().sync_all().map_err(error)?;
+    #[cfg(windows)]
+    crate::win::replace_file(temporary, file).map_err(error)?;
+    #[cfg(unix)]
     temporary.persist(file).map_err(|e| error(e.error))?;
     Ok(())
 }
@@ -356,6 +359,7 @@ mod atomic_tests {
     #[test]
     fn concurrent_reads_never_observe_partial_cache_and_permissions_are_private(
     ) {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt as _;
         use std::sync::{
             atomic::{AtomicBool, Ordering},
@@ -367,6 +371,9 @@ mod atomic_tests {
         let active = Arc::new(AtomicBool::new(true));
         let reading = active.clone();
         let path = file.clone();
+        // The writes only start once the reader is reading: they can be over
+        // before a busy computer gets around to starting the thread.
+        let (started, first_read) = std::sync::mpsc::channel();
         let reader = std::thread::spawn(move || {
             let mut reads = 0;
             while reading.load(Ordering::Relaxed) {
@@ -374,15 +381,18 @@ mod atomic_tests {
                 let _: serde_json::Value =
                     serde_json::from_slice(&bytes).unwrap();
                 reads += 1;
+                let _ = started.send(());
             }
             reads
         });
+        first_read.recv().unwrap();
         for index in 0..50 {
             let data = serde_json::to_vec(&serde_json::json!({"index":index,"fixture":"x".repeat(128 * 1024)})).unwrap();
             save_atomic(&file, &data).unwrap();
         }
         active.store(false, Ordering::Relaxed);
         assert!(reader.join().unwrap() > 0);
+        #[cfg(unix)]
         assert_eq!(
             std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
             0o600

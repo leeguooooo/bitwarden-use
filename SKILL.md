@@ -1,6 +1,6 @@
 ---
 name: bitwarden-use
-description: Command-line client for Bitwarden / self-hosted Vaultwarden vaults with an ssh-agent-style background agent and first-class FIDO2 / passkey extraction. Use when the user asks to look up a password or secret from their vault, list vault entries, sync the vault, extract a passkey (FIDO2 credential / WebAuthn private key) for headless login, or use vault-held SSH keys via the built-in SSH agent. Supports safe field updates, masked JSON reads, domain selection, and explicit macOS login Keychain unlock after one-time enrollment.
+description: Command-line client for Bitwarden / self-hosted Vaultwarden vaults with an ssh-agent-style background agent and first-class FIDO2 / passkey extraction. Use when the user asks to look up a password or secret from their vault, list vault entries, sync the vault, extract a passkey (FIDO2 credential / WebAuthn private key) for headless login, or use vault-held SSH keys via the built-in SSH agent. Supports safe field updates, masked JSON reads, domain selection, and explicit macOS login Keychain or Windows Hello unlock after one-time enrollment.
 allowed-tools: Bash(bitwarden-use:*), Bash(bwu:*)
 ---
 
@@ -15,9 +15,11 @@ short alias for the same binary.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/leeguooooo/bitwarden-use/main/install.sh | sh
+# Windows, in PowerShell:
+irm https://raw.githubusercontent.com/leeguooooo/bitwarden-use/main/install.ps1 | iex
 ```
 
-Requires `pinentry` for password prompts. Existing `rbw` config/logins keep working (on-disk dirs
+Requires `pinentry` for password prompts (Windows has a built-in dialog). Existing `rbw` config/logins keep working (on-disk dirs
 are named `rbw` for compatibility).
 
 ## Core commands
@@ -122,13 +124,14 @@ First-time setup: `bwu config set email <email>` (plus `base_url` for Vaultwarde
 `bwu login` without `--domain` retains the vault-login meaning.
 If a command says the server rejected the saved login, run `bwu login --force` (keeps the offline cache); never `bwu purge`, which deletes the offline cache. Profiles use `RBW_PROFILE=<name>`.
 
-## macOS Keychain unlock
+## Keychain unlock (macOS, Windows)
 
 ```sh
 bwu unlock --keychain-store  # user opts in once; pinentry password verified before saving
 bwu unlock --keychain        # explicitly use the enrolled login-keychain entry
 ```
 
+On Windows the same two commands use Windows Hello: the user confirms with face, fingerprint or PIN.
 Storage is scoped to server, email and profile. macOS may require a first-access approval; this
 is not bypassed. Missing/denied/stale keychain entries fail explicitly. Ask the user to enroll or
 re-enroll; never scrape unrelated keychain records or save a master password without their choice.
@@ -148,10 +151,12 @@ bitwarden-use unlock
 export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/rbw/ssh-agent-socket"   # rbw-<profile> if RBW_PROFILE set
 ```
 
+On Windows it is a named pipe: see "Windows" in the README.
+
 ## Human confirmation (0.3.0+)
 
 - Items outside the configured `reveal_folders` (`bwu config show`) trigger a **Touch ID prompt on
-  the user's Mac** for `--reveal`, `code` and `login --domain --reveal`. Tell the user a prompt is
+  the user's Mac** (Windows Hello on Windows) for `--reveal`, `code` and `login --domain --reveal`. Tell the user a prompt is
   coming, wait, and never try to route around it (other flags, other items, reading the Keychain).
   A refused or timed-out prompt is the user's answer.
 - Secrets meant for agents live in the allowed folder (for leo: `memory`). Add new ones there with
@@ -159,7 +164,8 @@ export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/rbw/ssh-agent-socket"   # rbw-<profile> i
 - Moving the user's passwords over from Apple Passwords, Google or 1Password: they export a CSV,
   then `bwu import FILE --dry-run`, show them the list, and `bwu import FILE --yes` once they agree.
   Remind them to delete the CSV afterwards; it holds every password in plain text.
-- Every reveal is appended to `~/Library/Logs/bitwarden-use/reveal.log` (no values). Mention it if
+- Every reveal is appended to `~/Library/Logs/bitwarden-use/reveal.log`, on Windows
+  `%USERPROFILE%\.bitwarden-use\reveal.log` (no values). Mention it if
   the user asks what was accessed.
 - `fido2 get` prints metadata only; `--reveal` for the private key (always confirmed). Prefer
   `fido2 assert`.

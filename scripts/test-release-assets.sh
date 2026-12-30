@@ -20,5 +20,6 @@ bitwarden-use-aarch64-apple-darwin.tar.gz bitwarden-use-darwin-arm64.tar.gz
 bitwarden-use-x86_64-apple-darwin.tar.gz bitwarden-use-darwin-x64.tar.gz
 bitwarden-use-aarch64-unknown-linux-gnu.tar.gz bitwarden-use-linux-arm64.tar.gz
 bitwarden-use-x86_64-unknown-linux-gnu.tar.gz bitwarden-use-linux-x64.tar.gz
+bitwarden-use-x86_64-pc-windows-msvc.zip bitwarden-use-win32-x64.zip
 EOF
 echo "ok: release asset names"

@@ -1,8 +1,9 @@
-//! Explicit opt-in master-password storage, scoped to server, email and profile.
-#[cfg(any(target_os = "macos", test))]
+//! Explicit opt-in master-password storage, scoped to server, email and profile:
+//! the login keychain on macOS, a file only Windows Hello can open on Windows.
+#[cfg(any(target_os = "macos", windows, test))]
 use anyhow::Context as _;
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 fn account(
     config: &crate::config::Config,
     profile: &str,
@@ -51,8 +52,22 @@ pub fn read() -> anyhow::Result<crate::locked::Password> {
         bytes.extend(value.iter().copied());
         Ok(crate::locked::Password::new(bytes))
     }
-    #[cfg(not(target_os = "macos"))]
-    anyhow::bail!("--keychain is only supported on macOS")
+    // Opening it is what asks for Windows Hello, so `require_touch_id false`
+    // cannot turn that off here.
+    #[cfg(windows)]
+    {
+        let config = crate::config::Config::load()?;
+        let account = account(&config, &crate::dirs::profile())?;
+        let saved = std::fs::read(crate::dirs::hello_file()).context(
+            "no master password saved for Windows Hello; enroll with unlock \
+            --keychain-store",
+        )?;
+        let saved: crate::win::hello::Sealed = serde_json::from_slice(&saved)
+            .context("invalid saved master password")?;
+        Ok(crate::locked::Password::new(saved.open(&account)?))
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    anyhow::bail!("--keychain is only supported on macOS and Windows")
 }
 
 /// Called only after the supplied password successfully decrypts the local vault.
@@ -69,10 +84,28 @@ pub fn store(password: &crate::locked::Password) -> anyhow::Result<()> {
             )
             .context("failed to save verified password in login keychain")
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        use std::io::Write as _;
+
+        let config = crate::config::Config::load()?;
+        let account = account(&config, &crate::dirs::profile())?;
+        let sealed =
+            crate::win::hello::Sealed::new(&account, password.password())?;
+        let path = crate::dirs::hello_file();
+        // unwrap is safe: it is a file in the data directory
+        let dir = path.parent().unwrap();
+        std::fs::create_dir_all(dir)?;
+        let mut file = tempfile::NamedTempFile::new_in(dir)?;
+        file.write_all(&serde_json::to_vec(&sealed)?)?;
+        crate::win::replace_file(file, &path)
+            .context("failed to save the sealed master password")?;
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = password;
-        anyhow::bail!("--keychain is only supported on macOS")
+        anyhow::bail!("--keychain is only supported on macOS and Windows")
     }
 }
 

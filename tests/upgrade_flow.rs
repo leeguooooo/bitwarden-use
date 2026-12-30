@@ -2,7 +2,9 @@
 //! dir with a temp HOME. A fake install.sh (`BITWARDEN_USE_INSTALLER_URL`,
 //! a file:// URL) stands in for the release download, so nothing real is
 //! installed or replaced. `--tag` is used throughout: a pinned upgrade does
-//! not depend on reaching the GitHub API.
+//! not depend on reaching the GitHub API. `tests/windows.rs` has the Windows
+//! counterpart.
+#![cfg(unix)]
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};

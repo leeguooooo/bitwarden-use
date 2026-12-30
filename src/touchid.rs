@@ -1,5 +1,6 @@
 //! Human confirmation through macOS LocalAuthentication: Touch ID, with the
-//! login password as a fallback (Macs without Touch ID, lid closed).
+//! login password as a fallback (Macs without Touch ID, lid closed). On
+//! Windows it is Windows Hello: face, fingerprint or PIN.
 //!
 //! Used before reading the master password from the Keychain and before
 //! revealing an item outside `reveal_folders`, so a process that merely runs
@@ -13,10 +14,17 @@ pub fn confirm(reason: &str) -> anyhow::Result<()> {
     {
         imp::confirm(reason)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        crate::win::hello::confirm(reason)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = reason;
-        anyhow::bail!("Touch ID confirmation is only supported on macOS")
+        anyhow::bail!(
+            "confirmation is only supported on macOS (Touch ID) and Windows \
+            (Windows Hello)"
+        )
     }
 }
 

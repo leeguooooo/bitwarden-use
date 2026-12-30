@@ -2,7 +2,8 @@
 //! who asked, and how it was authorized. Never the value itself.
 //!
 //! macOS: `~/Library/Logs/bitwarden-use/reveal.log`; elsewhere
-//! `$XDG_DATA_HOME/bitwarden-use/reveal.log`. One JSON object per line, 0600.
+//! `$XDG_DATA_HOME/bitwarden-use/reveal.log`; Windows
+//! `%USERPROFILE%\.bitwarden-use\reveal.log`. One JSON object per line, 0600.
 
 use std::io::Write as _;
 
@@ -21,6 +22,12 @@ pub struct Reveal<'a> {
     pub auth: &'a str,
 }
 
+#[cfg(windows)]
+pub fn log_path() -> anyhow::Result<std::path::PathBuf> {
+    Ok(crate::dirs::home_dir().join("reveal.log"))
+}
+
+#[cfg(unix)]
 pub fn log_path() -> anyhow::Result<std::path::PathBuf> {
     let base = directories::BaseDirs::new()
         .ok_or_else(|| anyhow::anyhow!("home directory unavailable"))?;
@@ -39,6 +46,21 @@ pub fn now_rfc3339() -> String {
 
 /// Names of the parent processes, nearest first (up to three levels).
 pub fn caller_chain() -> String {
+    let names = caller_names();
+    if names.is_empty() {
+        "unknown".to_string()
+    } else {
+        names.join(" < ")
+    }
+}
+
+#[cfg(windows)]
+fn caller_names() -> Vec<String> {
+    crate::win::ancestors(3)
+}
+
+#[cfg(unix)]
+fn caller_names() -> Vec<String> {
     let mut names = Vec::new();
     let mut pid = std::os::unix::process::parent_id();
     for _ in 0..3 {
@@ -67,11 +89,7 @@ pub fn caller_chain() -> String {
             None => break,
         }
     }
-    if names.is_empty() {
-        "unknown".to_string()
-    } else {
-        names.join(" < ")
-    }
+    names
 }
 
 pub fn format_line(r: &Reveal<'_>) -> anyhow::Result<String> {
@@ -85,6 +103,7 @@ pub fn record(r: &Reveal<'_>) -> anyhow::Result<()> {
     }
     let mut opts = std::fs::OpenOptions::new();
     opts.create(true).append(true);
+    #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt as _;
         opts.mode(0o600);

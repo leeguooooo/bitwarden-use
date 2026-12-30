@@ -71,7 +71,7 @@ cleared after 30 s. See [Logging in to websites](#logging-in-to-websites). Versi
 terminal, logs or an AI agent's context. Version 0.3.0 puts a human in the loop: Touch ID before
 Keychain unlock and before revealing items outside `reveal_folders`, an audit log of every
 reveal, `fido2 get` masks the private key unless `--reveal`, and the agent drops keys when the
-screen locks. See [Human confirmation and audit](#human-confirmation-and-audit-macos). Version
+screen locks. See [Human confirmation and audit](#human-confirmation-and-audit-macos-windows). Version
 0.2.0 added safe field updates and masked reads. See [the offline command guide](docs/release.html).
 
 ```sh
@@ -81,7 +81,7 @@ bwu get ITEM --field password --reveal          # explicit plaintext output
 bwu login --domain example.com --name ITEM --reveal
 bwu set ITEM --uri https://example.com --match host --dry-run
 bwu set ITEM --totp SEED --yes
-bwu unlock --keychain-store                    # macOS: one-time verified enrollment
+bwu unlock --keychain-store                    # macOS, Windows: one-time verified enrollment
 bwu unlock --keychain
 ```
 
@@ -124,6 +124,16 @@ arm64/x64, Linux arm64/x64), verifies the checksum, and installs into
 `~/.local/bin`. Override with `BITWARDEN_INSTALL_DIR=/usr/local/bin`, or pin a
 version with `BITWARDEN_VERSION=v0.1.0`.
 
+On Windows 10 or 11, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/leeguooooo/bitwarden-use/main/install.ps1 | iex
+```
+
+It installs into `%USERPROFILE%\.local\bin`, takes the same two variables, and
+adds that folder to your PATH (`BITWARDEN_NO_MODIFY_PATH=1` leaves it alone). See
+[Windows](#windows) for what differs there.
+
 **From source** — any platform with a Rust toolchain:
 
 ```sh
@@ -135,12 +145,13 @@ Maintainers release with `scripts/release.sh 0.5.1`: it bumps the version, pushe
 Both paths produce the two binaries `bitwarden-use` and `bitwarden-use-agent` and
 require the
 [`pinentry`](https://www.gnupg.org/related_software/pinentry/index.en.html)
-program (to display password prompts). The installer also drops a short **`bwu`**
+program (to display password prompts; Windows has a built-in dialog instead). The installer also drops a short **`bwu`**
 symlink so you can type `bwu fido2 list` instead of the full name.
 
 **Upgrading** — `bitwarden-use upgrade` installs the latest release (CLI + agent,
 sha256-verified, swapped in atomically, old pair kept on failure) into the
-directory the running binary lives in, through `install.sh`; it refuses and
+directory the running binary lives in, through `install.sh` (`install.ps1` on
+Windows); it refuses and
 prints the right command for cargo, Homebrew or source installs. `--tag vX.Y.Z`
 pins a version, `--skills` also refreshes this skill's own copies (Claude Code
 plugin, git checkout), and `upgrade --check` / `upgrade --json` only report. A
@@ -186,16 +197,17 @@ Available configuration options:
   Defaults to `3600` (one hour).
 * `pinentry`: The
   [pinentry](https://www.gnupg.org/related_software/pinentry/index.html)
-  executable to use. Defaults to `pinentry`.
+  executable to use. Defaults to `pinentry`, which on Windows means the
+  built-in dialog.
 
 * `reveal_folders`: Comma-separated folders whose items any local process
   may reveal (`--reveal`, `code`, `login --domain --reveal`, `run`). Items
-  elsewhere need Touch ID each time. Empty (default) keeps the old behaviour.
+  elsewhere need Touch ID (Windows Hello on Windows) each time. Empty (default) keeps the old behaviour.
 * `unlock_with_keychain`: `true` to unlock from the macOS Keychain after Touch
-  ID instead of typing the master password (enroll once with
-  `unlock --keychain-store`). Falls back to pinentry if that fails.
+  ID, or with Windows Hello, instead of typing the master password (enroll once
+  with `unlock --keychain-store`). Falls back to pinentry if that fails.
 * `lock_on_screen_lock`: Drop the keys when the screen locks (default `true`,
-  macOS; the screen locks on sleep).
+  macOS and Windows; the screen locks on sleep).
 * `require_touch_id`: `false` trusts this computer: no Touch ID before a
   Keychain unlock or a reveal outside `reveal_folders` (default `true`).
   Reveals are still audited. See below.
@@ -203,9 +215,10 @@ Available configuration options:
   the clipboard (default `30`, `0` = never). It is cleared only if nothing else
   was copied since. On macOS copies are also marked
   `org.nspasteboard.ConcealedType`, so clipboard history apps (Pastyx, Maccy,
-  Raycast, …) don't keep them.
+  Raycast, …) don't keep them; on Windows they stay out of the clipboard
+  history (Win+V) and the cloud clipboard.
 
-### Human confirmation and audit (macOS)
+### Human confirmation and audit (macOS, Windows)
 
 A background agent that holds your keys is convenient, but any process running
 as you can talk to it. 0.3.0 adds a human gate for the parts that matter:
@@ -217,7 +230,7 @@ as you can talk to it. 0.3.0 adds a human gate for the parts that matter:
   else asks you first.
 * **Every reveal is logged** to `~/Library/Logs/bitwarden-use/reveal.log`: time,
   command, item, field, folder, the process chain that asked, and how it was
-  authorized. Never the value.
+  authorized. Never the value. (Windows: `%USERPROFILE%\.bitwarden-use\reveal.log`.)
 * **`fido2 get` hides the private key** unless `--reveal`; prefer
   `fido2 assert`, which signs without exporting it.
 * **Screen lock drops the keys**, independent of `lock_timeout`.
@@ -250,6 +263,41 @@ bwu config set lock_timeout 14400          # 4 h
 bwu unlock --keychain-store                # type the master password once
 bwu config set unlock_with_keychain true
 ```
+
+### Windows
+
+Everything above works the same, with Windows Hello (face, fingerprint or PIN)
+in place of Touch ID. What differs:
+
+* **Password prompts** are a built-in dialog; no `pinentry` to install. Set
+  `pinentry` to the path of one to use it instead.
+* **Files** are all in `%USERPROFILE%\.bitwarden-use`: one folder per profile
+  (`config`, `cache`, `data`, `run`) and `reveal.log`. Not in `AppData`, because
+  programs started from a Microsoft Store app or another packaged app, which
+  includes some terminals and editors, silently get a private copy of it.
+* **`unlock --keychain-store`** does not use the Credential Manager, which hands
+  its contents to any program running as you. The master password is encrypted
+  with a key that only a Windows Hello signature gives back, so
+  `require_touch_id false` turns off the prompt before reveals but not this one.
+* **The agent** listens on a named pipe that only your account can open, and
+  closes its memory to other programs that do not run as administrator.
+* **A Windows Hello prompt nobody answers** fails the command after two minutes
+  but stays on screen until you close it: Windows offers no way to do that.
+  Answering it late has no effect.
+* **`run`** also starts `.cmd` and `.bat` commands such as `npm`, as a shell does.
+* **`edit`** opens `EDITOR`/`VISUAL`, else Microsoft's `edit` where it is
+  installed, else Notepad.
+
+The SSH agent's address is `\\.\pipe\bitwarden-use-<your SID>-rbw-ssh-agent`
+(`rbw%2D<profile>` with a profile). For Windows' own OpenSSH, in PowerShell:
+
+```powershell
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$env:SSH_AUTH_SOCK = "\\.\pipe\bitwarden-use-$sid-rbw-ssh-agent"
+```
+
+The `ssh` that comes with Git for Windows cannot use named pipes; point Git at
+the other one with `git config --global core.sshCommand C:/Windows/System32/OpenSSH/ssh.exe`.
 
 ### Profiles
 
@@ -426,7 +474,8 @@ export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/rbw/ssh-agent-socket"
 ```
 
 If you're using a profile, the socket is located at
-`"$XDG_RUNTIME_DIR/rbw-<profile>/ssh-agent-socket"`.
+`"$XDG_RUNTIME_DIR/rbw-<profile>/ssh-agent-socket"`. On Windows it is a named
+pipe: see [Windows](#windows).
 
 > The on-disk config, cache, and runtime directories are named `rbw` for
 > compatibility, so an existing rbw/Vaultwarden login keeps working under

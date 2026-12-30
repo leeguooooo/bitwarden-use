@@ -3,8 +3,8 @@ use anyhow::Context as _;
 use std::path::{Path, PathBuf};
 
 fn installed_script() -> anyhow::Result<PathBuf> {
-    let home = std::env::var_os("HOME").context("HOME is not configured")?;
-    let home = PathBuf::from(home);
+    let home = crate::upgrade::home_dir(|k| std::env::var_os(k))
+        .context("HOME is not configured")?;
     find_script(&home)
 }
 
@@ -136,7 +136,11 @@ pub fn sync(
 ) -> anyhow::Result<()> {
     let script = installed_script()?;
     eprintln!("bwu profile sync is a compatibility alias; personal profile sync is owned by profile-use.");
-    let mut child = std::process::Command::new("python3");
+    let mut child = std::process::Command::new(
+        // python.org's installer adds no python3 on Windows, where that name
+        // is a shortcut to the Microsoft Store
+        if cfg!(windows) { "python" } else { "python3" },
+    );
     child
         .arg(script)
         .arg("sync")

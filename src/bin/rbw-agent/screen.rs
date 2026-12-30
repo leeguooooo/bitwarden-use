@@ -25,7 +25,12 @@ pub fn is_locked() -> bool {
         .is_some_and(bool::from)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+pub fn is_locked() -> bool {
+    rbw::win::session_is_locked()
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn is_locked() -> bool {
     false
 }

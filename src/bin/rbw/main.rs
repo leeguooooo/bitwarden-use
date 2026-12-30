@@ -72,7 +72,8 @@ enum Opt {
     Unlock {
         #[arg(long, conflicts_with = "keychain_store")]
         keychain: bool,
-        /// Verify the master password via pinentry, then store it in the macOS login keychain.
+        /// Verify the master password via pinentry, then store it in the macOS
+        /// login keychain, or on Windows in a file only Windows Hello can open.
         #[arg(long)]
         keychain_store: bool,
     },
@@ -549,7 +550,8 @@ enum Fido2 {
         about = "Display a passkey; the private key only with --reveal",
         long_about = "Display a passkey; the private key only with --reveal\n\n\
             Prints the credentialId, rpId, userHandle, keyType and keyCurve. \
-            With --reveal (and Touch ID when reveal_folders is set) it also \
+            With --reveal (and Touch ID or Windows Hello when reveal_folders \
+            is set) it also \
             prints the decrypted private key as base64url and as a PKCS#8 PEM \
             document. Prefer `fido2 assert`, which signs without exporting \
             the key. The entry can be selected by name, URI, UUID, or by the \

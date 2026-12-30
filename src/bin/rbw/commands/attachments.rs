@@ -212,11 +212,14 @@ pub fn attachment_download(
     if output.as_os_str() == "-" {
         std::io::stdout().write_all(&plaintext)?;
     } else {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        let mut file = options
             .open(output)
             .context("cannot create attachment output")?;
         if let Err(error) =
