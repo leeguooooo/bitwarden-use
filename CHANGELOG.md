@@ -1,8 +1,10 @@
-# Unreleased
+# 0.13.0
 
-- Windows support: the CLI and the agent run natively on Windows 10 and 11, with a built-in password dialog, Windows Hello in place of Touch ID and for `unlock --keychain-store`, locking with the screen, and the SSH agent on a named pipe. Install with `install.ps1`; `upgrade` works the same way. Files are in `%USERPROFILE%\.bitwarden-use`.
+- `run --stdin` hands the values to the command as one JSON object on its standard input and sets no environment variables, which other programs of the same user can read. Not tried on Windows. The README now says plainly that without `reveal_folders` no reveal asks for Touch ID.
+- `run --stdin` 把值以一段 JSON 写到命令的标准输入，不设环境变量（同一用户的其他程序能读到环境变量）。Windows 上没试过。README 写明：没设 `reveal_folders` 时，取用密码不要触控 ID。
+- Windows support: the CLI and the agent run natively on Windows 10 and 11, with a built-in password dialog, Windows Hello in place of Touch ID and for `unlock --keychain-store`, locking with the screen, and the SSH agent on a named pipe. Install with `install.ps1`; `upgrade` works the same way. **This release has no Windows download yet**, only Apple silicon; on Windows build it from source. This repository's CI did not run on Windows; the contributor tested it on Windows 11. Files are in `%USERPROFILE%\.bitwarden-use`.
 - Unlock the memory of a secret before freeing it, not after: another secret could be placed there in between and lose its protection from being swapped to disk.
-- 支持 Windows 10 和 11：命令行工具和后台程序原生运行，自带主密码输入框，用 Windows Hello 代替 Touch ID，也用于 `unlock --keychain-store`；锁屏时清除密钥，SSH agent 使用命名管道。用 `install.ps1` 安装，`upgrade` 照常可用。文件都在 `%USERPROFILE%\.bitwarden-use`。
+- 支持 Windows 10 和 11：命令行工具和后台程序原生运行，自带主密码输入框，用 Windows Hello 代替 Touch ID，也用于 `unlock --keychain-store`；锁屏时清除密钥，SSH agent 使用命名管道。用 `install.ps1` 安装，`upgrade` 照常可用。**这个版本还没有 Windows 的下载包**，只有 Apple 芯片的，Windows 上要自己从源码构建。本仓库的 CI 没有在 Windows 上跑过，贡献者在 Windows 11 上试过。文件都在 `%USERPROFILE%\.bitwarden-use`。
 - 先解除内存锁定再释放机密所占内存；顺序相反时，其间分配到同一位置的另一份机密可能失去防换出保护。
 
 # 0.12.9

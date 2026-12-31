@@ -130,6 +130,8 @@ On Windows 10 or 11, in PowerShell:
 irm https://raw.githubusercontent.com/leeguooooo/bitwarden-use/main/install.ps1 | iex
 ```
 
+There is no Windows download yet: until a release has one, this stops with a
+download error and changes nothing, and Windows needs the build from source below.
 It installs into `%USERPROFILE%\.local\bin`, takes the same two variables, and
 adds that folder to your PATH (`BITWARDEN_NO_MODIFY_PATH=1` leaves it alone). See
 [Windows](#windows) for what differs there.
@@ -202,7 +204,9 @@ Available configuration options:
 
 * `reveal_folders`: Comma-separated folders whose items any local process
   may reveal (`--reveal`, `code`, `login --domain --reveal`, `run`). Items
-  elsewhere need Touch ID (Windows Hello on Windows) each time. Empty (default) keeps the old behaviour.
+  elsewhere need Touch ID (Windows Hello on Windows) each time. **Empty, the default, asks for nothing**: while the
+  vault is unlocked, any local process can reveal any item without Touch ID. To be asked, set it to
+  one folder, which may be empty: `bwu config set reveal_folders memory`.
 * `unlock_with_keychain`: `true` to unlock from the macOS Keychain after Touch
   ID, or with Windows Hello, instead of typing the master password (enroll once
   with `unlock --keychain-store`). Falls back to pinentry if that fails.
@@ -225,7 +229,8 @@ as you can talk to it. 0.3.0 adds a human gate for the parts that matter:
 
 * **Keychain unlock needs Touch ID** (login password as fallback) every time,
   both for `unlock --keychain` and with `unlock_with_keychain`.
-* **Reveals outside `reveal_folders` need Touch ID.** Keep the secrets you let
+* **Reveals outside `reveal_folders` need Touch ID**, once `reveal_folders` is set. Without it no
+  reveal asks. Keep the secrets you let
   scripts or AI agents use in one folder (for example `memory`); everything
   else asks you first.
 * **Every reveal is logged** to `~/Library/Logs/bitwarden-use/reveal.log`: time,
@@ -424,6 +429,11 @@ Underneath it uses two commands any tool can call:
 bwu login --domain github.com --list     # masked candidates, most recently used first
 bwu run --env U=bw:<uuid>#username --env P=bw:<uuid>#password -- <filler>
 ```
+
+Other programs of the same user can read a process's environment, with `ps -E`
+for example. For a command that can read its standard input, `bwu run --stdin
+--env …` writes one JSON object there, `{"U": "…", "P": "…"}`, and sets no
+variables. Confirmation and audit log are the same.
 
 `--list` prints every login matching the site with `uses` and `last_used`,
 counted from the reveal audit log, so the account you actually use comes first.

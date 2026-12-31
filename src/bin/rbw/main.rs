@@ -136,6 +136,8 @@ enum Opt {
             to the password (password, username, notes, totp or custom:<name>). Values go only to \
             the child process. Items outside reveal_folders ask for confirmation first, and every \
             item is written to the reveal audit log.\n\n\
+            Other programs of the same user can read a process's environment. With --stdin the \
+            values go to the command's standard input instead, as one JSON object {\"VAR\": \"value\"}.\n\n\
             Example: bitwarden-use run --env GH_TOKEN='github token' -- gh api user"
     )]
     Run {
@@ -147,6 +149,12 @@ enum Opt {
         env: Vec<String>,
         #[arg(long, help = "Folder name to search in")]
         folder: Option<String>,
+        #[arg(
+            long,
+            help = "Write the values to the command's standard input as one \
+                JSON object, and leave its environment alone"
+        )]
+        stdin: bool,
         #[arg(last = true, required = true, value_name = "COMMAND")]
         command: Vec<String>,
     },
@@ -764,8 +772,9 @@ fn main() {
         Opt::Run {
             env,
             folder,
+            stdin,
             command,
-        } => commands::run(&env, folder.as_deref(), &command),
+        } => commands::run(&env, folder.as_deref(), stdin, &command),
         Opt::Search {
             term,
             fields,
