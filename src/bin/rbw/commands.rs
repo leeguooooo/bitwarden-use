@@ -2509,10 +2509,49 @@ fn parse_env_spec(spec: &str) -> anyhow::Result<EnvSpec> {
     })
 }
 
-/// Run a command with vault secrets in its environment. Values go only to the child.
+/// Start `cmd` with the values as one JSON object on its standard input, and
+/// wait for it. Unlike its environment, no other program can read them there.
+fn run_with_stdin(
+    mut cmd: std::process::Command,
+    vars: Vec<(String, String)>,
+) -> anyhow::Result<std::process::ExitStatus> {
+    use std::io::Write as _;
+    let json = serde_json::to_vec(
+        &vars
+            .into_iter()
+            .collect::<std::collections::BTreeMap<_, _>>(),
+    )?;
+    let mut child = cmd.stdin(std::process::Stdio::piped()).spawn()?;
+    // Dropped at the end of the statement: the command sees the end of input.
+    let written = child
+        .stdin
+        .take()
+        .map_or(Ok(()), |mut stdin| stdin.write_all(&json));
+    let status = child.wait()?;
+    match written {
+        // A command that did not want its input says so by its own status.
+        Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => Err(e.into()),
+        _ => Ok(status),
+    }
+}
+
+fn exit_code(status: std::process::ExitStatus) -> i32 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt as _;
+        if let Some(signal) = status.signal() {
+            return 128 + signal;
+        }
+    }
+    status.code().unwrap_or(1)
+}
+
+/// Run a command with vault secrets in its environment, or on its standard
+/// input with `stdin`. Values go only to the child.
 pub fn run(
     envs: &[String],
     folder: Option<&str>,
+    stdin: bool,
     command: &[String],
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
@@ -2581,7 +2620,15 @@ pub fn run(
     #[cfg(not(windows))]
     let program = &command[0];
     let mut cmd = std::process::Command::new(program);
-    cmd.args(&command[1..]).envs(vars);
+    cmd.args(&command[1..]);
+    if stdin {
+        #[cfg(windows)]
+        rbw::win::ignore_ctrl_c();
+        let status = run_with_stdin(cmd, vars)
+            .with_context(|| format!("couldn't run {}", command[0]))?;
+        std::process::exit(exit_code(status));
+    }
+    cmd.envs(vars);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;
@@ -2595,13 +2642,41 @@ pub fn run(
         let status = cmd
             .status()
             .with_context(|| format!("couldn't run {}", command[0]))?;
-        std::process::exit(status.code().unwrap_or(1));
+        std::process::exit(exit_code(status));
     }
 }
 
 #[cfg(test)]
 mod run_tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn values_go_to_stdin_and_not_to_the_environment() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out");
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.arg("-c")
+            .arg("cat > \"$0\"; env >> \"$0\"; exit 7")
+            .arg(&out);
+        let status = run_with_stdin(
+            cmd,
+            vec![("PROBE_PW".to_string(), "a \"b\"\nc".to_string())],
+        )
+        .unwrap();
+        assert_eq!(exit_code(status), 7);
+        let got = std::fs::read_to_string(&out).unwrap();
+        assert!(got.starts_with(r#"{"PROBE_PW":"a \"b\"\nc"}"#), "{got}");
+        assert!(!got.contains("PROBE_PW="), "{got}");
+
+        // A command that reads nothing and ends is not an error.
+        let status = run_with_stdin(
+            std::process::Command::new("/usr/bin/true"),
+            vec![("PROBE_PW".to_string(), "x".repeat(1 << 20))],
+        )
+        .unwrap();
+        assert_eq!(exit_code(status), 0);
+    }
 
     #[test]
     fn env_spec_parsing() {

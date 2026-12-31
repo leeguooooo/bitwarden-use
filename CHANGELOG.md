@@ -1,5 +1,7 @@
 # Unreleased
 
+- `run --stdin` hands the values to the command as one JSON object on its standard input and sets no environment variables, which other programs of the same user can read. The README now says plainly that without `reveal_folders` no reveal asks for Touch ID.
+- `run --stdin` 把值以一段 JSON 写到命令的标准输入，不设环境变量（同一用户的其他程序能读到环境变量）。README 写明：没设 `reveal_folders` 时，取用密码不要触控 ID。
 - Windows support: the CLI and the agent run natively on Windows 10 and 11, with a built-in password dialog, Windows Hello in place of Touch ID and for `unlock --keychain-store`, locking with the screen, and the SSH agent on a named pipe. Install with `install.ps1`; `upgrade` works the same way. Files are in `%USERPROFILE%\.bitwarden-use`.
 - Unlock the memory of a secret before freeing it, not after: another secret could be placed there in between and lose its protection from being swapped to disk.
 - 支持 Windows 10 和 11：命令行工具和后台程序原生运行，自带主密码输入框，用 Windows Hello 代替 Touch ID，也用于 `unlock --keychain-store`；锁屏时清除密钥，SSH agent 使用命名管道。用 `install.ps1` 安装，`upgrade` 照常可用。文件都在 `%USERPROFILE%\.bitwarden-use`。

@@ -186,7 +186,9 @@ bwu run --env KEY='openai#custom:api key' --folder memory -- python3 job.py
 ```
 
 `--env` is `VAR=ITEM[#FIELD]` (ITEM: name, URI, UUID or `bw:<uuid>`; FIELD defaults to the
-password; also `username`, `notes`, `totp`, `custom:<name>`). Same confirmation and audit rules as
+password; also `username`, `notes`, `totp`, `custom:<name>`). Other programs of the same user can
+read a process's environment; for a command that reads its standard input, `run --stdin` writes the
+values there as one JSON object and sets no variables. Same confirmation and audit rules as
 `--reveal`. Use `get --reveal` only when the user wants to see the value or no command can take it
 from the environment.
 
