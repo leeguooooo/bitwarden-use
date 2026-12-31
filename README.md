@@ -130,6 +130,8 @@ On Windows 10 or 11, in PowerShell:
 irm https://raw.githubusercontent.com/leeguooooo/bitwarden-use/main/install.ps1 | iex
 ```
 
+There is no Windows download yet: until a release has one, this stops with a
+download error and changes nothing, and Windows needs the build from source below.
 It installs into `%USERPROFILE%\.local\bin`, takes the same two variables, and
 adds that folder to your PATH (`BITWARDEN_NO_MODIFY_PATH=1` leaves it alone). See
 [Windows](#windows) for what differs there.
