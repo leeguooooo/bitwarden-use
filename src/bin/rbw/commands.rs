@@ -2516,11 +2516,11 @@ fn run_with_stdin(
     vars: Vec<(String, String)>,
 ) -> anyhow::Result<std::process::ExitStatus> {
     use std::io::Write as _;
-    let json = serde_json::to_vec(
+    let json = zeroize::Zeroizing::new(serde_json::to_vec(
         &vars
             .into_iter()
             .collect::<std::collections::BTreeMap<_, _>>(),
-    )?;
+    )?);
     let mut child = cmd.stdin(std::process::Stdio::piped()).spawn()?;
     // Dropped at the end of the statement: the command sees the end of input.
     let written = child
